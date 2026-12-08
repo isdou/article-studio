@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "article-studio",
   "displayName": "Article Studio",
-  "version": "3.6.4",
-  "description": "左聊右活页纸写作工作台：支持后台静默自动更新（双源兜底且绝不碰用户稿件）、按 Session 对话文件夹隔离多会话并行写稿、顶栏显性 Git 式版本时间线与定稿里程碑、未发送批注与阅读进度持久化，以及定稿配图落位、样式切换与多平台导出。",
+  "version": "3.7.0",
+  "description": "左聊右活页纸写作工作台：内置 Antigravity PreInvocation Hook 划词静默注入（划完直接在左边说「润色这段」）、单调 revision 行级三方合并与中文 IME 输入法保护、按 Session 文件夹隔离多会话、显性版本里程碑、定稿配图样式流与自动静默更新。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "打开 Article Studio 右侧画布",

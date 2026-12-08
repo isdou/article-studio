@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * plugins/article-studio/src/server.mjs
- * Article Studio v3.6.4 标准 MCP App stdio 服务器（自然人话交互 · 实时变更同步 · 自动静默更新）
+ * Article Studio v3.7.0 标准 MCP App stdio 服务器（PreInvocation Hook 划词桥接 · 行级三方合并 · IME 保护 · 自动更新）
  */
 import fs from 'node:fs';
 import path from 'node:path';

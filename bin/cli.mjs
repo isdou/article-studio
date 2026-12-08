@@ -24,6 +24,7 @@ const TARGET_DIR = join(homedir(), '.gemini', 'config', 'plugins', 'article-stud
 const RUNTIME_FILES = [
   'plugin.json',
   'mcp_config.json',
+  'hooks.json',
   'assets/logo.svg',
   'skills/article-studio/SKILL.md',
   'rules/AGENTS.md',
@@ -31,6 +32,7 @@ const RUNTIME_FILES = [
   'src/server.mjs',
   'src/engine.mjs',
   'src/updater.mjs',
+  'src/hook.mjs',
   'dist/app.html',
   'README.md',
   'LICENSE'
@@ -46,9 +48,9 @@ const cmd = args.find((a) => !a.startsWith('-')) || 'install';
 function readVersion() {
   try {
     const meta = JSON.parse(readFileSync(join(PKG_ROOT, 'plugin.json'), 'utf8'));
-    return meta.version || '3.6.4';
+    return meta.version || '3.7.0';
   } catch {
-    return '3.6.4';
+    return '3.7.0';
   }
 }
 

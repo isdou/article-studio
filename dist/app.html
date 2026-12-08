@@ -613,11 +613,12 @@
     openTabIds: loadOpenTabIds(),
     libQuery: '',
     article: {
-      id: '', sessionId: '', sessionTitle: '', title: '', projectPath: '', markdown: '',
+      id: '', revision: 1, sessionId: '', sessionTitle: '', title: '', projectPath: '', markdown: '',
       images: [], versions: [], translations: {}, channels: {}, lastDiffs: [],
       annotationsByLang: { default: [], en: [] }, annSummaryPrompt: '', readPositions: {},
       finalizedVersion: null, docTheme: ''
     },
+    lastSyncedMarkdown: '',
 
     annotationsByLang: { default: [], en: [] },
     annSummaryPrompt: '',
@@ -648,8 +649,10 @@
   let saveDebounce = null;
   let annSaveDebounce = null;
   let scrollSaveDebounce = null;
+  let selSyncDebounce = null;
   let channelSaveDebounce = null;
   let stageSyncDebounce = null;
+  let isComposing = false;
   let justOpenedSelAt = 0;
 
   /* =========================================================================
@@ -838,13 +841,14 @@
   function normalizeArticle(doc) {
     const base = Object.assign(
       {
-        id: '', sessionId: '', sessionTitle: '', title: '', projectPath: '', markdown: '',
+        id: '', revision: 1, sessionId: '', sessionTitle: '', title: '', projectPath: '', markdown: '',
         images: [], versions: [], translations: {}, channels: {}, lastDiffs: [],
         annotationsByLang: { default: [], en: [] }, annSummaryPrompt: '', readPositions: {},
         finalizedVersion: null, docTheme: ''
       },
       doc || {}
     );
+    base.revision = Number(base.revision || 1);
     if (!base.annotationsByLang || typeof base.annotationsByLang !== 'object') {
       base.annotationsByLang = { default: [], en: [] };
     }
@@ -981,6 +985,74 @@
     return { appliedCount: data.appliedCount ?? appliedDiffs.length, remainingFailed: Math.max(remaining.length, failedEdits.length) };
   }
 
+  /* 零依赖前端行级三方合并（与后端一致）：非重叠修改自动合并，撞同行才弹冲突 */
+  function threeWayMergeLines(baseText, localText, remoteText) {
+    const baseStr = String(baseText ?? '');
+    const localStr = String(localText ?? '');
+    const remoteStr = String(remoteText ?? '');
+    if (localStr === remoteStr) return { ok: true, merged: localStr, autoMerged: false };
+    if (baseStr === localStr) return { ok: true, merged: remoteStr, autoMerged: false };
+    if (baseStr === remoteStr) return { ok: true, merged: localStr, autoMerged: false };
+
+    const bL = baseStr.split('\n'), lL = localStr.split('\n'), rL = remoteStr.split('\n');
+    if (bL.length * Math.max(lL.length, rL.length) > 400000) return { ok: false, conflict: true };
+    const hunks = (src, dst) => {
+      const m = src.length, n = dst.length;
+      const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+      for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) dp[i][j] = src[i] === dst[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      const matches = []; let i = 0, j = 0;
+      while (i < m && j < n) {
+        if (src[i] === dst[j]) { matches.push([i, j]); i++; j++; }
+        else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+      }
+      matches.push([m, n]);
+      const out = []; let ps = 0, pd = 0;
+      for (const [si, di] of matches) {
+        if (si > ps || di > pd) out.push({ baseStart: ps, baseEnd: si, lines: dst.slice(pd, di) });
+        ps = si + 1; pd = di + 1;
+      }
+      return out;
+    };
+    const hA = hunks(bL, lL), hB = hunks(bL, rL);
+    const out = []; let cur = 0, ai = 0, bi = 0;
+    while (ai < hA.length || bi < hB.length) {
+      const a = hA[ai], b = hB[bi];
+      if (a && (!b || a.baseEnd < b.baseStart || (a.baseEnd === b.baseStart && (a.baseStart < a.baseEnd || b.baseStart < b.baseEnd)))) {
+        if (a.baseStart > cur) out.push(...bL.slice(cur, a.baseStart));
+        out.push(...a.lines); cur = a.baseEnd; ai++; continue;
+      }
+      if (b && (!a || b.baseEnd < a.baseStart || (b.baseEnd === a.baseStart && (b.baseStart < b.baseEnd || a.baseStart < a.baseEnd)))) {
+        if (b.baseStart > cur) out.push(...bL.slice(cur, b.baseStart));
+        out.push(...b.lines); cur = b.baseEnd; bi++; continue;
+      }
+      if (a.baseStart === b.baseStart && a.baseEnd === b.baseEnd && a.lines.join('\n') === b.lines.join('\n')) {
+        if (a.baseStart > cur) out.push(...bL.slice(cur, a.baseStart));
+        out.push(...a.lines); cur = a.baseEnd; ai++; bi++; continue;
+      }
+      return { ok: false, conflict: true };
+    }
+    if (cur < bL.length) out.push(...bL.slice(cur));
+    return { ok: true, merged: out.join('\n'), autoMerged: true };
+  }
+
+  /* 静默上报右侧实时划词选区，供 PreInvocation Hook 在左侧随口说「润色这段」时自动注入 */
+  function scheduleSyncSelection(selObj) {
+    clearTimeout(selSyncDebounce);
+    if (!connected) return;
+    selSyncDebounce = setTimeout(() => {
+      const cur = getActiveDoc();
+      void callServer('syncSelection', {
+        articleId: state.article.id || '',
+        sessionId: state.sessionId || state.article.sessionId || '',
+        title: cur.title || state.article.title || '',
+        lang: state.activeLang,
+        quote: selObj?.quote || '',
+        prefix: selObj?.prefix || '',
+        suffix: selObj?.suffix || ''
+      });
+    }, 180);
+  }
+
   function applyIncomingArticleNow(incoming, data = {}) {
     const prevId = state.article.id;
     state.article = normalizeArticle(incoming);
@@ -990,6 +1062,7 @@
     pinTabId(state.article.id);
     syncOpenTabsWithArticles();
     state.activeLang = incoming.activeLang === 'en' && incoming.translations?.en ? 'en' : 'default';
+    state.lastSyncedMarkdown = getActiveDoc().markdown;
     state.saveState = 'saved';
     state.lastSavedAt = Date.now();
     state.saveError = '';
@@ -1065,11 +1138,29 @@
         return;
       }
 
-      // 2. 同稿手改冲突保护：发起 AI 任务后用户期间手动改过正文，进入待验收冲突态，绝不静默覆盖！
+      // 2. 同稿手改并发协同：先尝试行级三方合并（改不同段落直接无冲突合体），仅撞同行才弹冲突确认！
       const job = getJob(incoming.id || currentJobKey());
       const curMd = getActiveDoc().markdown;
       const incomingMd = incoming.activeLang === 'en' && incoming.translations?.en ? incoming.translations.en.markdown : incoming.markdown;
       if (state.article.id === incoming.id && job.localEditedAfterSend && curMd.trim() && curMd !== incomingMd) {
+        const baseMd = typeof job.baseMarkdown === 'string' ? job.baseMarkdown : state.lastSyncedMarkdown;
+        const mergeTry = baseMd ? threeWayMergeLines(baseMd, curMd, incomingMd) : { ok: false };
+        if (mergeTry.ok && mergeTry.autoMerged) {
+          const mergedIncoming = Object.assign({}, incoming);
+          if (incoming.activeLang === 'en' && incoming.translations?.en) {
+            mergedIncoming.translations = Object.assign({}, incoming.translations, {
+              en: Object.assign({}, incoming.translations.en, { markdown: mergeTry.merged })
+            });
+          } else {
+            mergedIncoming.markdown = mergeTry.merged;
+          }
+          applyIncomingArticleNow(mergedIncoming, data);
+          scheduleAutoSave(true);
+          showToast('已自动合并期间手改与 AI 修改（无冲突）');
+          state.bootstrapped = true;
+          renderBubble(); renderOverlay(); renderMainPreserveScroll();
+          return;
+        }
         state.pendingConflict = {
           incoming,
           isPatch: Boolean(data.isPatch),
@@ -1078,8 +1169,8 @@
           failedEdits: data.failedEdits || [],
           note: data.note || ''
         };
-        setJob(incoming.id, { status: 'review', label: 'AI 新版与期间手改存在冲突，请决定采用方式' });
-        showToast('检测到期间手改，已暂停自动覆盖，请确认采用方式', 'err');
+        setJob(incoming.id, { status: 'review', label: 'AI 新版与期间手改命中同一行，请决定采用方式' });
+        showToast('检测到同段手改冲突，已暂停覆盖，请对比确认', 'err');
         state.bootstrapped = true;
         renderMainPreserveScroll();
         return;
@@ -1131,14 +1222,37 @@
     });
     const res = await callServer('saveArticle', {
       sessionId: state.sessionId || state.article.sessionId || '',
+      baseRevision: Number(state.article.revision || 0),
+      baseMarkdown: state.lastSyncedMarkdown,
       article: payloadArticle
     });
+    if (res && res.conflict && res.serverArticle) {
+      state.pendingConflict = {
+        incoming: res.serverArticle,
+        isPatch: false,
+        appliedCount: 0,
+        appliedDiffs: res.serverArticle.lastDiffs || [],
+        failedEdits: [],
+        note: '并发修改冲突'
+      };
+      state.saveState = 'dirty';
+      showToast('检测到后台 AI 同期修改了同一段落，请对比决定', 'err');
+      renderMainPreserveScroll();
+      return false;
+    }
     if (res && res.ok === true && res.article) {
       state.article.id = res.article.id;
+      if (res.article.revision) state.article.revision = res.article.revision;
       if (res.article.updatedAt) state.article.updatedAt = res.article.updatedAt;
       if (res.article.sessionId) state.article.sessionId = res.article.sessionId;
       if (res.article.channels) state.article.channels = res.article.channels;
       if (res.article.versions) state.article.versions = res.article.versions;
+      if (res.autoMerged) {
+        state.article.markdown = res.article.markdown;
+        if (res.article.translations) state.article.translations = res.article.translations;
+        showToast('已自动合并后台新改动与你的手改');
+      }
+      state.lastSyncedMarkdown = getActiveDoc().markdown;
       if (Array.isArray(res.articles)) state.articles = res.articles;
       if (Array.isArray(res.sessions)) state.sessions = res.sessions;
       pinTabId(state.article.id);
@@ -1706,7 +1820,15 @@
     }
     if (mode === 'send') {
       if (!state.canMessageHost) return copyText(fullPrompt, '独立预览模式已复制指令');
-      setJob(targetKey, { status: 'running', label: job.pendingLabel || '左侧处理中', startedAt: Date.now(), localEditedAfterSend: false, error: '' });
+      setJob(targetKey, {
+        status: 'running',
+        label: job.pendingLabel || '左侧处理中',
+        startedAt: Date.now(),
+        localEditedAfterSend: false,
+        baseMarkdown: getActiveDoc().markdown,
+        baseRevision: Number(state.article.revision || 1),
+        error: ''
+      });
       renderMainPreserveScroll();
       try {
         await postRpc('ui/message', { role: 'user', content: [{ type: 'text', text: fullPrompt }] });
@@ -2483,7 +2605,7 @@
           </div>
           <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--fg-3);">
-              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.4')}</span>
+              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.7.0')}</span>
               <span>${state.updateInfo?.status === 'updated'
                 ? `已装 v${esc(state.updateInfo.latestVersion)}`
                 : state.updateInfo?.status === 'available'
@@ -2694,7 +2816,15 @@
     }
 
     if (!state.canMessageHost) return copyText(msg, '独立预览模式已复制修改指令');
-    setJob(targetKey, { status: 'running', label: `左侧正在修改这 ${anns.length} 处`, startedAt: Date.now(), localEditedAfterSend: false, error: '' });
+    setJob(targetKey, {
+      status: 'running',
+      label: `左侧正在修改这 ${anns.length} 处`,
+      startedAt: Date.now(),
+      localEditedAfterSend: false,
+      baseMarkdown: getActiveDoc().markdown,
+      baseRevision: Number(state.article.revision || 1),
+      error: ''
+    });
     renderMainPreserveScroll();
     try {
       await postRpc('ui/message', { role: 'user', content: [{ type: 'text', text: msg }] });
@@ -2724,6 +2854,8 @@
       if (state.bgArrival && state.bgArrival.id === targetId) state.bgArrival = null;
       state.pendingConflict = null;
       state.activeLang = res.article.activeLang === 'en' && res.article.translations?.en ? 'en' : 'default';
+      state.lastSyncedMarkdown = getActiveDoc().markdown;
+      scheduleSyncSelection(null);
       // 完整恢复该文章落盘的未发送批注与整体要求！
       state.annotationsByLang = {
         default: [...(state.article.annotationsByLang?.default || [])],
@@ -2782,12 +2914,13 @@
     const sel = window.getSelection && window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
       if (state.selPop && (state.selPop.mode === 'mini' || state.selPop.mode === 'fmt')) { state.selPop = null; renderBubble(); }
+      scheduleSyncSelection(null);
       return;
     }
     const range = sel.getRangeAt(0);
     if (!reader.contains(range.commonAncestorContainer)) return;
     const quote = sel.toString().trim();
-    if (quote.length < 1) { if (state.selPop) { state.selPop = null; renderBubble(); } return; }
+    if (quote.length < 1) { if (state.selPop) { state.selPop = null; renderBubble(); } scheduleSyncSelection(null); return; }
     const rect = range.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) return;
     let prefix = '', suffix = '';
@@ -2807,9 +2940,23 @@
       y: Math.max(46, Math.min(window.innerHeight - 130, preferTop))
     };
     renderBubble();
+    scheduleSyncSelection(state.selPop);
+  });
+
+  /* IME 中文输入法保护：拼音选词期间不触发自动保存与远端同步重绘 */
+  appEl.addEventListener('compositionstart', () => { isComposing = true; });
+  appEl.addEventListener('compositionend', (e) => {
+    isComposing = false;
+    const t = e.target;
+    const bind = t && t.getAttribute && t.getAttribute('data-bind');
+    if (bind === 'title' || bind === 'markdown') {
+      setActiveDocField(bind, t.value);
+      scheduleAutoSave();
+    }
   });
 
   appEl.addEventListener('keydown', (e) => {
+    if (e.isComposing || isComposing) return;
     if (e.target?.id === 'find-input' && e.key === 'Escape') { state.findOpen = false; state.findQuery = ''; renderMainPreserveScroll(); return; }
     if (e.target?.id === 'block-editor-input') {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); commitBlockEdit(state.editingBlockIdx, e.target.value); }
@@ -2888,6 +3035,7 @@
     if (t.getAttribute?.('data-watermark')) { state.watermark = t.value; return; }
     const bind = t.getAttribute?.('data-bind');
     if (bind === 'title' || bind === 'markdown') {
+      if (isComposing) return;
       const wasBlank = t.id === 'blank-editor';
       setActiveDocField(bind, t.value);
       scheduleAutoSave();
@@ -3087,7 +3235,7 @@
       return;
     }
     if (act === 'checkUpdateNow') {
-      state.updateInfo = Object.assign({ currentVersion: '3.6.4', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
+      state.updateInfo = Object.assign({ currentVersion: '3.7.0', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
       renderOverlay();
       const res = await callServer('checkUpdate', { force: true });
       if (res && res.updateInfo) state.updateInfo = res.updateInfo;
@@ -3095,7 +3243,7 @@
       if (res && res.ok) {
         if (res.updated) showToast(`已自动更新至 v${res.updateInfo.latestVersion}，重开画布即可生效`);
         else if (res.hasUpdate) showToast(`发现新版 v${res.updateInfo.latestVersion}`);
-        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.4'}`);
+        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.7.0'}`);
       } else {
         showToast(res?.error || '检查更新失败，请稍后重试', 'err');
       }
@@ -3136,6 +3284,8 @@
         state.article = normalizeArticle(res.article);
         if (Array.isArray(res.articles)) state.articles = res.articles;
         state.activeLang = res.article.activeLang === 'en' && res.article.translations?.en ? 'en' : 'default';
+      state.lastSyncedMarkdown = getActiveDoc().markdown;
+      scheduleSyncSelection(null);
         state.annotationsByLang = { default: [], en: [] };
         state.annSummaryPrompt = ''; state.annExpanded = false;
         state.saveState = 'saved'; state.lastSavedAt = Date.now(); state.saveError = '';
@@ -3474,8 +3624,8 @@
     const delay = isRunning ? 1200 : 3500;
     liveSyncTimer = setTimeout(async () => {
       if (!connected || liveSyncBusy || document.visibilityState === 'hidden') return scheduleLiveSync();
-      // 用户正在保存或编辑中跳过本次，避免打扰
-      if (state.saveState === 'saving' || state.saveState === 'dirty' || state.editingBlockIdx >= 0) return scheduleLiveSync();
+      // 用户正在输入法拼字、保存或编辑中跳过本次，避免打断中文输入法候选框
+      if (isComposing || state.saveState === 'saving' || state.saveState === 'dirty' || state.editingBlockIdx >= 0) return scheduleLiveSync();
       liveSyncBusy = true;
       try {
         const res = await callServer('pollSync', {
@@ -3501,7 +3651,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.4' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.7.0' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);

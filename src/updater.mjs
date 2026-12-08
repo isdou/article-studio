@@ -19,6 +19,7 @@ const FETCH_TIMEOUT_MS = 8000;
 export const RUNTIME_UPDATE_FILES = [
   'plugin.json',
   'mcp_config.json',
+  'hooks.json',
   'assets/logo.svg',
   'skills/article-studio/SKILL.md',
   'rules/AGENTS.md',
@@ -26,6 +27,7 @@ export const RUNTIME_UPDATE_FILES = [
   'src/server.mjs',
   'src/engine.mjs',
   'src/updater.mjs',
+  'src/hook.mjs',
   'dist/app.html',
   'README.md',
   'LICENSE'

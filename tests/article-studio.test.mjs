@@ -12,9 +12,11 @@ import {
   fileUriToLocalPath,
   detectImageMimeFromBuffer,
   applyMarkdownPatches,
+  threeWayMergeLines,
   createArticleStudioEngine
 } from '../src/engine.mjs';
 import { compareSemver } from '../src/updater.mjs';
+import { processHookPayload } from '../src/hook.mjs';
 import { createMcpRequestHandler } from '../src/server.mjs';
 
 // 1x1 透明合法 PNG（用于测试图片魔数校验与资产落盘）
@@ -96,7 +98,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.6.4');
+    assert.equal(SERVER_VERSION, '3.7.0');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -866,6 +868,102 @@ test('v3.6.3 pollSync detects patch_article changes with full lastPatchMeta and 
     assert.equal(synced.appliedCount, 1);
     assert.equal(synced.failedEdits.length, 1);
     assert.ok(synced.pushedArticle.markdown.includes('新句子一。'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v3.7.0 threeWayMergeLines, revision concurrent save merge/conflict, and PreInvocation Hook selection injection', async () => {
+  // 1. 行级三方合并：修改不同段落自动合并，修改重叠行准确判冲突
+  const base = '第一段原文。\n\n第二段原文。\n\n第三段原文。\n\n第四段原文。';
+  const localEdit = '第一段原文。\n\n第二段原文。\n\n第三段原文。\n\n第四段被用户手改。';
+  const aiEdit = '第一段被 AI 润色。\n\n第二段原文。\n\n第三段原文。\n\n第四段原文。';
+  const okMerge = threeWayMergeLines(base, localEdit, aiEdit);
+  assert.equal(okMerge.ok, true);
+  assert.equal(okMerge.autoMerged, true);
+  assert.ok(okMerge.merged.includes('第一段被 AI 润色。'));
+  assert.ok(okMerge.merged.includes('第四段被用户手改。'));
+
+  const conflictLocal = '第一段原文。\n\n第二段用户改法。\n\n第三段原文。\n\n第四段原文。';
+  const conflictAi = '第一段原文。\n\n第二段 AI 改法。\n\n第三段原文。\n\n第四段原文。';
+  const badMerge = threeWayMergeLines(base, conflictLocal, conflictAi);
+  assert.equal(badMerge.ok, false);
+  assert.equal(badMerge.conflict, true);
+
+  // 2. 服务端 revision 并发写入自动三方合并 + Hook 划词注入隔离
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v37-hook-'));
+  try {
+    const engine = createArticleStudioEngine({ dataDir: tmpDir });
+    const created = await engine.handleRequest({
+      action: 'bootstrap',
+      sessionId: 'sess-hook-A',
+      mode: 'new',
+      title: 'Hook 协同测试',
+      markdown: base
+    });
+    const art = created.pushedArticle;
+    assert.equal(art.revision, 1);
+
+    // 模拟 AI 改了第一段（revision 升为 2）
+    const patched = await engine.handleRequest({
+      action: 'patchArticle',
+      sessionId: 'sess-hook-A',
+      articleId: art.id,
+      edits: [{ find: '第一段原文。', replace: '第一段被 AI 润色。' }]
+    });
+    assert.equal(patched.ok, true);
+    assert.equal(patched.pushedArticle.revision, 2);
+
+    // 模拟前端基于旧 revision=1 手改第四段并保存 -> 服务端应自动三方合并而不丢 AI 改动！
+    const savedMerged = await engine.handleRequest({
+      action: 'saveArticle',
+      sessionId: 'sess-hook-A',
+      baseRevision: 1,
+      baseMarkdown: base,
+      article: { id: art.id, title: art.title, markdown: localEdit }
+    });
+    assert.equal(savedMerged.ok, true);
+    assert.equal(savedMerged.autoMerged, true);
+    assert.equal(savedMerged.article.revision, 3);
+    assert.ok(savedMerged.article.markdown.includes('第一段被 AI 润色。'));
+    assert.ok(savedMerged.article.markdown.includes('第四段被用户手改。'));
+
+    // 3. 右侧划词同步 -> PreInvocation Hook (invocationNum=0) 精准注入，invocationNum=1 静默跳过，sess-hook-B 严格隔离
+    await engine.handleRequest({
+      action: 'syncSelection',
+      sessionId: 'sess-hook-A',
+      articleId: art.id,
+      title: art.title,
+      lang: 'default',
+      quote: '第二段原文。',
+      prefix: '润色。\n\n',
+      suffix: '\n\n第三段'
+    });
+
+    const hookOutA0 = processHookPayload(
+      { hookEventName: 'PreInvocation', conversationId: 'sess-hook-A', invocationNum: 0, lastUserInput: '润色这段' },
+      { dataDir: tmpDir }
+    );
+    assert.ok(Array.isArray(hookOutA0.injectSteps));
+    assert.equal(hookOutA0.injectSteps.length, 1);
+    const sysMsg = hookOutA0.injectSteps[0].systemMessage.systemMessage;
+    assert.ok(sysMsg.includes('第二段原文。'));
+    assert.ok(sysMsg.includes(art.id));
+    assert.ok(sysMsg.includes('sess-hook-A'));
+
+    // 工具循环二次调用（invocationNum=1）必须不重复注入
+    const hookOutA1 = processHookPayload(
+      { hookEventName: 'PreInvocation', conversationId: 'sess-hook-A', invocationNum: 1, lastUserInput: '润色这段' },
+      { dataDir: tmpDir }
+    );
+    assert.deepEqual(hookOutA1, {});
+
+    // 另一个无关会话 sess-hook-B 绝不会拿到 sess-hook-A 的划词选区
+    const hookOutB = processHookPayload(
+      { hookEventName: 'PreInvocation', conversationId: 'sess-hook-B', invocationNum: 0, lastUserInput: '帮我看个代码' },
+      { dataDir: tmpDir }
+    );
+    assert.deepEqual(hookOutB, {});
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

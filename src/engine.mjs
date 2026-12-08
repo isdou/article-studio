@@ -23,7 +23,114 @@ import {
 } from './updater.mjs';
 
 const ENGINE_PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const SERVER_VERSION = '3.6.4';
+export const SERVER_VERSION = '3.7.0';
+
+/**
+ * 零依赖行级三方合并（基于 LCS 抽取相对 base 的变更块 Hunks）
+ * - AI 修改第 2 段、用户同时手改第 8 段 -> 变更区间不重叠，100% 自动无冲突合并
+ * - 双方同时修改了重叠行且内容不一致 -> 返回 { ok: false, conflict: true }，交给前端冲突弹窗决策
+ */
+export function threeWayMergeLines(baseText, localText, remoteText) {
+  const baseStr = String(baseText ?? '');
+  const localStr = String(localText ?? '');
+  const remoteStr = String(remoteText ?? '');
+
+  if (localStr === remoteStr) return { ok: true, merged: localStr, autoMerged: false, conflict: false, conflictCount: 0 };
+  if (baseStr === localStr) return { ok: true, merged: remoteStr, autoMerged: false, conflict: false, conflictCount: 0 };
+  if (baseStr === remoteStr) return { ok: true, merged: localStr, autoMerged: false, conflict: false, conflictCount: 0 };
+
+  const baseLines = baseStr.split('\n');
+  const localLines = localStr.split('\n');
+  const remoteLines = remoteStr.split('\n');
+
+  if (baseLines.length * Math.max(localLines.length, remoteLines.length) > 600000) {
+    return { ok: false, merged: '', autoMerged: false, conflict: true, conflictCount: 1 };
+  }
+
+  function extractHunks(src, dst) {
+    const m = src.length;
+    const n = dst.length;
+    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = src[i] === dst[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const matches = [];
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (src[i] === dst[j]) {
+        matches.push([i, j]);
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+    matches.push([m, n]);
+
+    const hunks = [];
+    let prevSrc = 0;
+    let prevDst = 0;
+    for (const [si, di] of matches) {
+      if (si > prevSrc || di > prevDst) {
+        hunks.push({ baseStart: prevSrc, baseEnd: si, lines: dst.slice(prevDst, di) });
+      }
+      prevSrc = si + 1;
+      prevDst = di + 1;
+    }
+    return hunks;
+  }
+
+  const hLocal = extractHunks(baseLines, localLines);
+  const hRemote = extractHunks(baseLines, remoteLines);
+
+  const out = [];
+  let cursor = 0;
+  let li = 0;
+  let ri = 0;
+  let conflicts = 0;
+
+  while (li < hLocal.length || ri < hRemote.length) {
+    const a = hLocal[li];
+    const b = hRemote[ri];
+
+    if (a && (!b || a.baseEnd < b.baseStart || (a.baseEnd === b.baseStart && (a.baseStart < a.baseEnd || b.baseStart < b.baseEnd)))) {
+      if (a.baseStart > cursor) out.push(...baseLines.slice(cursor, a.baseStart));
+      out.push(...a.lines);
+      cursor = a.baseEnd;
+      li++;
+      continue;
+    }
+    if (b && (!a || b.baseEnd < a.baseStart || (b.baseEnd === a.baseStart && (b.baseStart < b.baseEnd || a.baseStart < a.baseEnd)))) {
+      if (b.baseStart > cursor) out.push(...baseLines.slice(cursor, b.baseStart));
+      out.push(...b.lines);
+      cursor = b.baseEnd;
+      ri++;
+      continue;
+    }
+
+    if (a.baseStart === b.baseStart && a.baseEnd === b.baseEnd && a.lines.join('\n') === b.lines.join('\n')) {
+      if (a.baseStart > cursor) out.push(...baseLines.slice(cursor, a.baseStart));
+      out.push(...a.lines);
+      cursor = a.baseEnd;
+      li++;
+      ri++;
+      continue;
+    }
+    conflicts++;
+    break;
+  }
+
+  if (conflicts > 0) {
+    return { ok: false, merged: '', autoMerged: false, conflict: true, conflictCount: conflicts };
+  }
+  if (cursor < baseLines.length) out.push(...baseLines.slice(cursor));
+  return { ok: true, merged: out.join('\n'), autoMerged: true, conflict: false, conflictCount: 0 };
+}
 
 /**
  * 盘古之白：在中日韩汉字与英文/数字之间自动插入 1 个半角空格
@@ -458,6 +565,7 @@ export function createArticleStudioEngine({
   const shouldMigrateLegacy = migrateLegacy ?? studioDir === defaultPluginDataDir;
   const configPath = path.join(studioDir, 'config.json');
   const indexPath = path.join(studioDir, 'index.json');
+  const liveContextPath = path.join(studioDir, 'live-context.json');
   const articlesDir = path.join(studioDir, 'articles');
   const assetsDir = path.join(studioDir, 'assets');
 
@@ -913,6 +1021,7 @@ export function createArticleStudioEngine({
 
       return {
         ...doc,
+        revision: Number(doc.revision || 1),
         sessionId: normalizeSessionId(doc.sessionId || ''),
         sessionTitle: String(doc.sessionTitle || '').trim(),
         finalizedVersion: doc.finalizedVersion ? Number(doc.finalizedVersion) : null,
@@ -1075,6 +1184,7 @@ export function createArticleStudioEngine({
       }
       const record = {
         ...existing,
+        revision: Number(existing.revision || 1) + 1,
         sessionId: nextSessionId,
         sessionTitle: nextSessionTitle || existing.sessionTitle || existing.title || '',
         translations,
@@ -1126,6 +1236,7 @@ export function createArticleStudioEngine({
 
     const record = {
       id,
+      revision: Number(existing?.revision || 0) + 1,
       sessionId: nextSessionId,
       sessionTitle: nextSessionTitle || (nextSessionId ? nextTitle : ''),
       title: nextTitle,
@@ -1403,6 +1514,7 @@ export function createArticleStudioEngine({
 
       const record = {
         ...existing,
+        revision: Number(existing.revision || 1) + 1,
         title: nextTitle,
         markdown: nextMarkdown,
         translations: nextTranslations,
@@ -1662,9 +1774,74 @@ export function createArticleStudioEngine({
       return { ok: true, config: cfg };
     }
 
+    if (action === 'syncSelection') {
+      const sid = resolveSessionId(req);
+      const live = readJsonSafe(liveContextPath, { bySession: {}, lastConversationId: '', lastHookAt: 0 });
+      if (!live.bySession || typeof live.bySession !== 'object') live.bySession = {};
+      const key = sid || live.lastConversationId || '__unbound__';
+      const quote = String(req?.quote || '').trim().slice(0, 600);
+      const prev = live.bySession[key] || {};
+      live.bySession[key] = {
+        ...prev,
+        articleId: String(req?.articleId || prev.articleId || '').trim(),
+        title: String(req?.title || prev.title || '').trim().slice(0, 120),
+        lang: req?.lang === 'en' ? 'en' : 'default',
+        selection: quote
+          ? {
+              quote,
+              prefix: String(req?.prefix || '').slice(-80),
+              suffix: String(req?.suffix || '').slice(0, 80),
+              at: Date.now()
+            }
+          : null,
+        updatedAt: Date.now()
+      };
+      // 未绑定会话时同步写一份 __unbound__ 兜底，方便新对话首轮划词即命中
+      if (!sid) {
+        live.bySession.__unbound__ = { ...live.bySession[key] };
+      }
+      writeJsonAtomic(liveContextPath, live);
+      return { ok: true, boundSessionId: sid || live.lastConversationId || '' };
+    }
+
     if (action === 'saveArticle') {
       const sid = resolveSessionId(req);
-      const record = upsertArticle(req?.article || {}, {
+      const incomingArt = Object.assign({}, req?.article || {});
+      let autoMerged = false;
+
+      // 并发 revision 保护：若客户端基于旧 revision 提交且提供了 baseMarkdown，尝试行级三方合并，避免覆盖 AI 刚写的段落
+      if (incomingArt.id && Number(req?.baseRevision) > 0 && typeof req?.baseMarkdown === 'string') {
+        const existing = readArticleRawById(incomingArt.id);
+        const existingRev = Number(existing?.revision || 1);
+        if (existing && existingRev > Number(req.baseRevision)) {
+          const isEn = incomingArt.activeLang === 'en' && existing.translations?.en;
+          const serverMd = isEn ? existing.translations.en.markdown : existing.markdown || '';
+          const localMd = isEn ? (incomingArt.translations?.en?.markdown ?? '') : (incomingArt.markdown ?? '');
+          if (localMd !== serverMd) {
+            const mergedRes = threeWayMergeLines(req.baseMarkdown, localMd, serverMd);
+            if (!mergedRes.ok) {
+              return {
+                ok: false,
+                conflict: true,
+                error: '检测到并发修改冲突（AI 与你的手改命中了相同段落）',
+                serverArticle: hydrateArticleForClient(existing)
+              };
+            }
+            if (mergedRes.autoMerged) {
+              if (isEn) {
+                incomingArt.translations = Object.assign({}, incomingArt.translations || {}, {
+                  en: Object.assign({}, incomingArt.translations?.en || existing.translations.en, { markdown: mergedRes.merged })
+                });
+              } else {
+                incomingArt.markdown = mergedRes.merged;
+              }
+              autoMerged = true;
+            }
+          }
+        }
+      }
+
+      const record = upsertArticle(incomingArt, {
         pushVersion: Boolean(req?.pushVersion),
         versionNote: String(req?.versionNote || ''),
         sessionId: sid !== '' ? sid : undefined,
@@ -1673,6 +1850,7 @@ export function createArticleStudioEngine({
       const allArticles = listArticles();
       return {
         ok: true,
+        autoMerged,
         article: hydrateArticleForClient(record),
         articles: allArticles,
         sessions: listSessions(loadConfig(), allArticles)
