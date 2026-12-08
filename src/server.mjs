@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * plugins/article-studio/src/server.mjs
- * Article Studio v3.5.0 标准 MCP App stdio 服务器（Session 文件夹隔离 · 显性版本与定稿里程碑 · 批注/阅读进度持久化）
+ * Article Studio v3.6.0 标准 MCP App stdio 服务器（自动静默更新 · Session 文件夹隔离 · 显性版本里程碑）
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -299,8 +299,14 @@ export function createMcpRequestHandler({ engine, appHtmlPath = '' }) {
 function startStdioServer() {
   const cli = parseCliArgs(process.argv.slice(2));
   const dataDir = resolveDefaultDataDir(cli.dataDir);
-  const engine = createArticleStudioEngine({ dataDir });
+  const engine = createArticleStudioEngine({ dataDir, pluginRoot: PLUGIN_ROOT });
   const handleMessage = createMcpRequestHandler({ engine, appHtmlPath: cli.appHtmlPath });
+
+  // 服务启动 6 秒后静默检查一次更新（6h 冷却、不阻塞进程退出、不触碰用户文章数据）
+  const bgTimer = setTimeout(() => {
+    void engine.runUpdateCheck({ force: false }).catch(() => {});
+  }, 6000);
+  if (typeof bgTimer.unref === 'function') bgTimer.unref();
 
   let buffer = Buffer.alloc(0);
   let useContentLengthFraming = false;

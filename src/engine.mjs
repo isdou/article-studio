@@ -14,8 +14,16 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  UPDATE_CHECK_INTERVAL_MS,
+  compareSemver,
+  fetchLatestReleaseMeta,
+  downloadAndInstallRelease,
+  readInstalledPluginVersion
+} from './updater.mjs';
 
-export const SERVER_VERSION = '3.5.0';
+const ENGINE_PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const SERVER_VERSION = '3.6.0';
 
 /**
  * 盘古之白：在中日韩汉字与英文/数字之间自动插入 1 个半角空格
@@ -436,8 +444,16 @@ export function applyMarkdownPatches(markdown, edits = []) {
   return { markdown: next, appliedDiffs, failedEdits };
 }
 
-export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), migrateLegacy } = {}) {
+export function createArticleStudioEngine({
+  dataDir = resolveDefaultDataDir(),
+  migrateLegacy,
+  pluginRoot = ENGINE_PLUGIN_ROOT,
+  fetchImpl = globalThis.fetch,
+  updateSources = null,
+  enableBackgroundUpdate = !process.env.NODE_TEST_CONTEXT && process.env.ARTICLE_STUDIO_DISABLE_AUTO_UPDATE !== '1'
+} = {}) {
   const studioDir = path.resolve(dataDir);
+  const resolvedPluginRoot = path.resolve(pluginRoot);
   const defaultPluginDataDir = path.resolve(HOME, '.gemini', 'config', 'plugin-data', 'article-studio');
   const shouldMigrateLegacy = migrateLegacy ?? studioDir === defaultPluginDataDir;
   const configPath = path.join(studioDir, 'config.json');
@@ -447,6 +463,20 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
 
   let cachedSkills = null;
   let cachedSkillsAt = 0;
+  let updateInFlight = null;
+  let lastReleaseMeta = null;
+  const initialInstalledVer = readInstalledPluginVersion(resolvedPluginRoot, SERVER_VERSION);
+  const updateState = {
+    currentVersion: SERVER_VERSION,
+    installedVersion: initialInstalledVer,
+    latestVersion: compareSemver(initialInstalledVer, SERVER_VERSION) > 0 ? initialInstalledVer : '',
+    status: compareSemver(initialInstalledVer, SERVER_VERSION) > 0 ? 'updated' : 'idle',
+    releaseUrl: '',
+    source: '',
+    checkedAt: 0,
+    error: '',
+    isDevRepo: fs.existsSync(path.join(resolvedPluginRoot, '.git'))
+  };
 
   // 一次性温和兼容旧版目录（仅在使用默认插件数据目录且目录为空时，从旧主题路径复制历史文章）
   function migrateLegacyDirIfNeeded() {
@@ -502,6 +532,8 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
       onboardingCompleted: Boolean(raw?.onboardingCompleted),
       defaultImageSkillId: String(raw?.defaultImageSkillId || '').trim(),
       activeArticleId: String(raw?.activeArticleId || '').trim(),
+      autoUpdate: raw?.autoUpdate !== false,
+      lastUpdateCheckAt: Number(raw?.lastUpdateCheckAt) || 0,
       activeArticleBySession,
       sessions
     };
@@ -509,6 +541,136 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
 
   function saveConfig(next) {
     writeJsonAtomic(configPath, next);
+  }
+
+  function getUpdateSnapshot(cfg = loadConfig()) {
+    const installedVer = readInstalledPluginVersion(resolvedPluginRoot, SERVER_VERSION);
+    updateState.installedVersion = installedVer;
+    if (compareSemver(installedVer, SERVER_VERSION) > 0 && updateState.status !== 'updating') {
+      updateState.status = 'updated';
+      if (!updateState.latestVersion || compareSemver(installedVer, updateState.latestVersion) > 0) {
+        updateState.latestVersion = installedVer;
+      }
+    }
+    return {
+      ...updateState,
+      autoUpdate: cfg.autoUpdate !== false,
+      checkedAt: updateState.checkedAt || cfg.lastUpdateCheckAt || 0
+    };
+  }
+
+  async function runUpdateCheck({ force = false, autoInstall = null } = {}) {
+    if (updateInFlight) return updateInFlight;
+    updateInFlight = (async () => {
+      const cfg = loadConfig();
+      const now = Date.now();
+      const effectiveAuto = autoInstall === null ? cfg.autoUpdate !== false : Boolean(autoInstall);
+      const baseVer = readInstalledPluginVersion(resolvedPluginRoot, SERVER_VERSION);
+
+      if (!force && cfg.lastUpdateCheckAt && now - cfg.lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) {
+        return { ok: true, skippedThrottle: true, updateInfo: getUpdateSnapshot(cfg) };
+      }
+
+      updateState.status = 'checking';
+      updateState.error = '';
+
+      const meta = await fetchLatestReleaseMeta({ fetchImpl, sources: updateSources });
+      cfg.lastUpdateCheckAt = Date.now();
+      saveConfig(cfg);
+      updateState.checkedAt = cfg.lastUpdateCheckAt;
+
+      if (!meta.ok) {
+        updateState.status = compareSemver(baseVer, SERVER_VERSION) > 0 ? 'updated' : 'error';
+        updateState.error = meta.error || '检查更新失败';
+        return { ok: false, error: updateState.error, updateInfo: getUpdateSnapshot(cfg) };
+      }
+
+      lastReleaseMeta = meta;
+      updateState.latestVersion = meta.version;
+      updateState.releaseUrl = meta.releaseUrl || '';
+      updateState.source = meta.source || '';
+
+      if (compareSemver(meta.version, baseVer) <= 0) {
+        updateState.status = compareSemver(baseVer, SERVER_VERSION) > 0 ? 'updated' : 'up-to-date';
+        updateState.error = '';
+        return { ok: true, hasUpdate: false, updateInfo: getUpdateSnapshot(cfg) };
+      }
+
+      // 发现更高版本：若开启自动更新且非 .git 开发仓库，后台直接静默下载校验安装
+      if (effectiveAuto && !updateState.isDevRepo) {
+        updateState.status = 'updating';
+        const res = await downloadAndInstallRelease({
+          pluginRoot: resolvedPluginRoot,
+          currentVersion: baseVer,
+          releaseMeta: meta,
+          fetchImpl
+        });
+        if (res.ok && res.updated) {
+          updateState.installedVersion = res.version;
+          updateState.status = 'updated';
+          updateState.error = '';
+          return { ok: true, hasUpdate: true, updated: true, updateInfo: getUpdateSnapshot(cfg) };
+        }
+        updateState.status = 'available';
+        updateState.error = res.error || '自动安装失败，请点击手动重试';
+        return { ok: false, hasUpdate: true, error: updateState.error, updateInfo: getUpdateSnapshot(cfg) };
+      }
+
+      updateState.status = 'available';
+      updateState.error = '';
+      return { ok: true, hasUpdate: true, updated: false, updateInfo: getUpdateSnapshot(cfg) };
+    })().finally(() => {
+      updateInFlight = null;
+    });
+    return updateInFlight;
+  }
+
+  async function runApplyUpdate() {
+    const cfg = loadConfig();
+    const baseVer = readInstalledPluginVersion(resolvedPluginRoot, SERVER_VERSION);
+    let meta = lastReleaseMeta;
+    if (!meta || !meta.downloadUrl) {
+      const checked = await fetchLatestReleaseMeta({ fetchImpl, sources: updateSources });
+      if (!checked.ok) {
+        updateState.status = 'error';
+        updateState.error = checked.error || '获取更新包失败';
+        return { ok: false, error: updateState.error, updateInfo: getUpdateSnapshot(cfg) };
+      }
+      meta = checked;
+      lastReleaseMeta = meta;
+      updateState.latestVersion = meta.version;
+      updateState.releaseUrl = meta.releaseUrl || '';
+      updateState.source = meta.source || '';
+    }
+    if (compareSemver(meta.version, baseVer) <= 0) {
+      updateState.status = compareSemver(baseVer, SERVER_VERSION) > 0 ? 'updated' : 'up-to-date';
+      return { ok: true, alreadyLatest: true, updateInfo: getUpdateSnapshot(cfg) };
+    }
+    updateState.status = 'updating';
+    const res = await downloadAndInstallRelease({
+      pluginRoot: resolvedPluginRoot,
+      currentVersion: baseVer,
+      releaseMeta: meta,
+      fetchImpl
+    });
+    if (res.ok && res.updated) {
+      updateState.installedVersion = res.version;
+      updateState.status = 'updated';
+      updateState.error = '';
+      return { ok: true, updated: true, version: res.version, updateInfo: getUpdateSnapshot(cfg) };
+    }
+    updateState.status = res.skippedDevRepo ? 'available' : 'error';
+    updateState.error = res.error || '安装更新失败';
+    return { ok: false, error: updateState.error, skippedDevRepo: Boolean(res.skippedDevRepo), updateInfo: getUpdateSnapshot(cfg) };
+  }
+
+  function scheduleBackgroundUpdateCheck() {
+    if (!enableBackgroundUpdate) return;
+    const cfg = loadConfig();
+    if (cfg.autoUpdate === false) return;
+    const now = Date.now();
+    if (cfg.lastUpdateCheckAt && now - cfg.lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) return;
+    void runUpdateCheck({ force: false, autoInstall: true }).catch(() => {});
   }
 
   function resolveTargetArticleId(req, cfg) {
@@ -1043,6 +1205,8 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
       const activeIdForView = sid ? freshCfg.activeArticleBySession?.[sid] || '' : freshCfg.activeArticleId || '';
       const activeRaw = !pushedArticle && activeIdForView ? readArticleRawById(activeIdForView) : null;
       const allArticles = listArticles();
+      // 非阻塞后台静默检查更新（6 小时冷却，绝不拖慢画布首屏）
+      scheduleBackgroundUpdateCheck();
       return {
         ok: true,
         sessionId: sid || pushedArticle?.sessionId || activeRaw?.sessionId || '',
@@ -1050,11 +1214,30 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
         skills,
         projects,
         config: freshCfg,
+        updateInfo: getUpdateSnapshot(freshCfg),
         articles: allArticles,
         pushedArticle: hydrateArticleForClient(pushedArticle),
         activeArticle: hydrateArticleForClient(activeRaw),
         note: String(req?.note || '')
       };
+    }
+
+    if (action === 'checkUpdate') {
+      return await runUpdateCheck({
+        force: req?.force !== false,
+        autoInstall: req?.autoInstall !== undefined ? Boolean(req.autoInstall) : null
+      });
+    }
+
+    if (action === 'applyUpdate') {
+      return await runApplyUpdate();
+    }
+
+    if (action === 'setAutoUpdate') {
+      const cfg = loadConfig();
+      cfg.autoUpdate = Boolean(req?.enabled);
+      saveConfig(cfg);
+      return { ok: true, updateInfo: getUpdateSnapshot(cfg) };
     }
 
     if (action === 'patchArticle') {
@@ -1634,5 +1817,5 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
     return { ok: false, error: `未知操作: ${action}` };
   }
 
-  return { handleRequest, studioDir };
+  return { handleRequest, studioDir, runUpdateCheck, getUpdateSnapshot };
 }

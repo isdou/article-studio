@@ -607,6 +607,8 @@
 
     sessionId: '',
     sessions: [],
+    updateInfo: null,
+    dismissedUpdateVer: '',
     articles: [],
     openTabIds: loadOpenTabIds(),
     libQuery: '',
@@ -1041,6 +1043,7 @@
     if (!data) return;
     if (Array.isArray(data.articles)) state.articles = data.articles;
     if (Array.isArray(data.sessions)) state.sessions = data.sessions;
+    if (data.updateInfo && typeof data.updateInfo === 'object') state.updateInfo = data.updateInfo;
     if (data.sessionId && !state.sessionId) state.sessionId = data.sessionId;
     const incoming = data.pushedArticle || data.activeArticle;
 
@@ -1816,6 +1819,28 @@
         <button class="btn is-ghost" style="height:22px;font-size:11px;" data-act="cancelJob">关闭</button>
       </div>`);
     }
+    // 5. 自动更新轻提示（仅在后台已自动装好新版或发现新版时轻量呈现，绝不打断写作）
+    const upd = state.updateInfo;
+    if (upd && upd.latestVersion && state.dismissedUpdateVer !== upd.latestVersion) {
+      if (upd.status === 'updated') {
+        strips.push(`<div class="status-strip is-ok">
+          <span>已自动更新至 <strong>v${esc(upd.latestVersion)}</strong> · 重新打开画布或重启后生效</span>
+          <button class="btn is-ghost" style="height:22px;font-size:11px;" data-act="dismissUpdateBanner">知道了</button>
+        </div>`);
+      } else if (upd.status === 'updating') {
+        strips.push(`<div class="status-strip is-blue">
+          <div style="display:flex;align-items:center;gap:6px;"><span class="pulse-dot"></span><span>正在后台自动更新至 v${esc(upd.latestVersion)}…</span></div>
+        </div>`);
+      } else if (upd.status === 'available') {
+        strips.push(`<div class="status-strip is-blue">
+          <span>发现新版本 <strong>v${esc(upd.latestVersion)}</strong>${upd.isDevRepo ? '（本地开发目录已跳过覆盖）' : ''}</span>
+          <div style="display:flex;gap:5px;">
+            ${!upd.isDevRepo ? `<button class="btn is-primary" style="height:22px;font-size:11px;" data-act="applyUpdateNow">立即更新</button>` : ''}
+            <button class="btn is-ghost" style="height:22px;font-size:11px;" data-act="dismissUpdateBanner">稍后</button>
+          </div>
+        </div>`);
+      }
+    }
     return strips.length ? `<div class="status-stack">${strips.join('')}</div>` : '';
   }
 
@@ -2457,6 +2482,26 @@
               <button class="tile" data-act="askTranslateEn" ${!hasDoc ? 'disabled' : ''}>${ICONS.globe}<span>${hasEn ? '同步英文' : '译为英文'}</span></button>
               <button class="tile" data-act="copyFullMarkdown" ${!hasDoc ? 'disabled' : ''}>${ICONS.copy}<span>复制全文</span></button>
             </div>
+          </div>
+          <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--fg-3);">
+              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.0')}</span>
+              <span>${state.updateInfo?.status === 'updated'
+                ? `已装 v${esc(state.updateInfo.latestVersion)}`
+                : state.updateInfo?.status === 'available'
+                  ? `新版 v${esc(state.updateInfo.latestVersion)}`
+                  : state.updateInfo?.status === 'checking'
+                    ? '检查中…'
+                    : state.updateInfo?.status === 'up-to-date'
+                      ? '已是最新'
+                      : ''}</span>
+            </div>
+            <div class="tile-grid-2">
+              <button class="tile tile-sm ${state.updateInfo?.autoUpdate !== false ? 'is-on' : ''}" data-act="toggleAutoUpdate">自动更新 ${state.updateInfo?.autoUpdate !== false ? '开' : '关'}</button>
+              ${state.updateInfo?.status === 'available' && !state.updateInfo?.isDevRepo
+                ? `<button class="tile tile-sm is-on" data-act="applyUpdateNow">立即更新</button>`
+                : `<button class="tile tile-sm" data-act="checkUpdateNow" ${state.updateInfo?.status === 'checking' || state.updateInfo?.status === 'updating' ? 'disabled' : ''}>检查更新</button>`}
+            </div>
           </div>`;
       }
 
@@ -3033,6 +3078,48 @@
     if (act === 'cancelJob') { setJob(currentJobKey(), { status: 'idle', label: '', error: '' }); return renderMainPreserveScroll(); }
     if (act === 'withdrawStaged') { await clearHostStagedContext(false); return renderMainPreserveScroll(); }
 
+    /* 自动更新开关、手动检查与立即安装 */
+    if (act === 'dismissUpdateBanner') {
+      if (state.updateInfo?.latestVersion) state.dismissedUpdateVer = state.updateInfo.latestVersion;
+      return renderMainPreserveScroll();
+    }
+    if (act === 'toggleAutoUpdate') {
+      const nextEnabled = state.updateInfo?.autoUpdate === false;
+      const res = await callServer('setAutoUpdate', { enabled: nextEnabled });
+      if (res && res.ok && res.updateInfo) {
+        state.updateInfo = res.updateInfo;
+        renderOverlay();
+        showToast(nextEnabled ? '已开启自动更新（新版本后台静默安装）' : '已关闭自动更新（仅发现新版时提醒）');
+      } else showToast(res?.error || '切换失败', 'err');
+      return;
+    }
+    if (act === 'checkUpdateNow') {
+      state.updateInfo = Object.assign({ currentVersion: '3.6.0', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
+      renderOverlay();
+      const res = await callServer('checkUpdate', { force: true });
+      if (res && res.updateInfo) state.updateInfo = res.updateInfo;
+      renderOverlay(); renderMainPreserveScroll();
+      if (res && res.ok) {
+        if (res.updated) showToast(`已自动更新至 v${res.updateInfo.latestVersion}，重开画布即可生效`);
+        else if (res.hasUpdate) showToast(`发现新版 v${res.updateInfo.latestVersion}`);
+        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.0'}`);
+      } else {
+        showToast(res?.error || '检查更新失败，请稍后重试', 'err');
+      }
+      return;
+    }
+    if (act === 'applyUpdateNow') {
+      if (state.updateInfo) state.updateInfo = { ...state.updateInfo, status: 'updating', error: '' };
+      renderOverlay(); renderMainPreserveScroll();
+      const res = await callServer('applyUpdate', {});
+      if (res && res.updateInfo) state.updateInfo = res.updateInfo;
+      renderOverlay(); renderMainPreserveScroll();
+      if (res && res.ok && res.updated) showToast(`已更新至 v${res.version}，重开画布即可生效`);
+      else if (res && res.alreadyLatest) showToast('当前已是最新版本');
+      else showToast(res?.error || '更新失败', 'err');
+      return;
+    }
+
     /* 版本安全预览、对比与防丢稿恢复 */
     if (act === 'previewVersion' || act === 'previewVersionDiff') {
       state.previewVersionIdx = Number(el.getAttribute('data-idx'));
@@ -3381,7 +3468,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.5.0' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.0' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);

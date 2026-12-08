@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import {
   SERVER_VERSION,
   applyPanguSpacing,
@@ -13,6 +14,7 @@ import {
   applyMarkdownPatches,
   createArticleStudioEngine
 } from '../src/engine.mjs';
+import { compareSemver } from '../src/updater.mjs';
 import { createMcpRequestHandler } from '../src/server.mjs';
 
 // 1x1 透明合法 PNG（用于测试图片魔数校验与资产落盘）
@@ -94,7 +96,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.5.0');
+    assert.equal(SERVER_VERSION, '3.6.0');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -686,6 +688,122 @@ test('v3.5.0 concurrent Session folder isolation, annotation/scroll persistence,
     assert.equal(handoff.ok, true);
     const curGamma = await engine.handleRequest({ action: 'getCurrentArticle', sessionId: 'sess-gamma' });
     assert.equal(curGamma.article.id, artA);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v3.6.0 auto-updater compares semver, falls back across mirrors, safely installs tgz without touching user data, and guards .git dev repos', async () => {
+  assert.equal(compareSemver('3.6.0', '3.5.0'), 1);
+  assert.equal(compareSemver('v3.6.0', '3.6.0'), 0);
+  assert.equal(compareSemver('3.5.9', '3.6.0'), -1);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v36-update-'));
+  try {
+    const dataDir = path.join(tmpDir, 'user-data');
+    const pluginDir = path.join(tmpDir, 'installed-plugin');
+    const devDir = path.join(tmpDir, 'dev-repo');
+    const pkgSrc = path.join(tmpDir, 'pkg-stage', 'package');
+    fs.mkdirSync(path.join(pluginDir, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(pluginDir, 'dist'), { recursive: true });
+    fs.mkdirSync(path.join(devDir, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(pkgSrc, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(pkgSrc, 'dist'), { recursive: true });
+
+    // 1. 模拟旧版已安装插件目录
+    fs.writeFileSync(path.join(pluginDir, 'plugin.json'), JSON.stringify({ name: 'article-studio', version: '3.6.0' }));
+    fs.writeFileSync(path.join(pluginDir, 'src', 'server.mjs'), '// old server');
+    fs.writeFileSync(path.join(pluginDir, 'src', 'engine.mjs'), '// old engine');
+    fs.writeFileSync(path.join(pluginDir, 'dist', 'app.html'), '<html>old</html>');
+    fs.writeFileSync(path.join(devDir, 'plugin.json'), JSON.stringify({ name: 'article-studio', version: '3.6.0' }));
+
+    // 2. 构造真实 .tgz 新版包（v9.9.9）
+    fs.writeFileSync(path.join(pkgSrc, 'plugin.json'), JSON.stringify({ name: 'article-studio', version: '9.9.9' }));
+    fs.writeFileSync(path.join(pkgSrc, 'src', 'server.mjs'), '// v9.9.9 server');
+    fs.writeFileSync(path.join(pkgSrc, 'src', 'engine.mjs'), '// v9.9.9 engine');
+    fs.writeFileSync(path.join(pkgSrc, 'dist', 'app.html'), '<html>v9.9.9 updated canvas</html>'.repeat(20));
+    const tgzPath = path.join(tmpDir, 'article-studio-9.9.9.tgz');
+    execFileSync('tar', ['-czf', tgzPath, '-C', path.join(tmpDir, 'pkg-stage'), 'package']);
+    const tgzBuf = fs.readFileSync(tgzPath);
+
+    // Mock fetch：主源报错，自动回退到次源并下载真实 .tgz
+    const mockFetch = async (url) => {
+      if (url.includes('mirror-down.local')) return { ok: false, status: 503 };
+      if (url.includes('registry-ok.local')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ version: '9.9.9', dist: { tarball: 'https://cdn.local/article-studio-9.9.9.tgz' } })
+        };
+      }
+      if (url.includes('article-studio-9.9.9.tgz')) {
+        return {
+          ok: true,
+          status: 200,
+          arrayBuffer: async () => tgzBuf.buffer.slice(tgzBuf.byteOffset, tgzBuf.byteOffset + tgzBuf.byteLength)
+        };
+      }
+      return { ok: false, status: 404 };
+    };
+
+    const sources = [
+      { kind: 'npm', name: 'down', url: 'https://mirror-down.local/latest' },
+      { kind: 'npm', name: 'ok-mirror', url: 'https://registry-ok.local/latest' }
+    ];
+
+    const engine = createArticleStudioEngine({
+      dataDir,
+      pluginRoot: pluginDir,
+      fetchImpl: mockFetch,
+      updateSources: sources,
+      enableBackgroundUpdate: false
+    });
+
+    // 先保存一篇用户文章，验证更新绝不碰用户数据
+    const saved = await engine.handleRequest({
+      action: 'saveArticle',
+      article: { title: '我的珍贵草稿', markdown: '绝不能在自动更新时被清空。' },
+      pushVersion: true
+    });
+    assert.equal(saved.ok, true);
+
+    // 关闭自动更新 -> 检查只报告 available，不自动覆盖文件
+    const offRes = await engine.handleRequest({ action: 'setAutoUpdate', enabled: false });
+    assert.equal(offRes.updateInfo.autoUpdate, false);
+
+    const checkOnly = await engine.handleRequest({ action: 'checkUpdate', force: true });
+    assert.equal(checkOnly.ok, true);
+    assert.equal(checkOnly.hasUpdate, true);
+    assert.equal(checkOnly.updated, false);
+    assert.equal(checkOnly.updateInfo.status, 'available');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8')).version, '3.6.0');
+
+    // 重新开启自动更新并检查 -> 自动下载校验并覆盖安装 v9.9.9
+    await engine.handleRequest({ action: 'setAutoUpdate', enabled: true });
+    const autoRes = await engine.handleRequest({ action: 'checkUpdate', force: true });
+    assert.equal(autoRes.ok, true);
+    assert.equal(autoRes.updated, true);
+    assert.equal(autoRes.updateInfo.status, 'updated');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8')).version, '9.9.9');
+    assert.ok(fs.readFileSync(path.join(pluginDir, 'dist', 'app.html'), 'utf8').includes('v9.9.9 updated canvas'));
+
+    // 确认用户文章安然无恙
+    const checkDoc = await engine.handleRequest({ action: 'loadArticle', id: saved.article.id });
+    assert.equal(checkDoc.ok, true);
+    assert.equal(checkDoc.article.markdown, '绝不能在自动更新时被清空。');
+
+    // 验证含 .git 的本地开发目录被严密保护，不会被自覆盖
+    const devEngine = createArticleStudioEngine({
+      dataDir: path.join(tmpDir, 'dev-data'),
+      pluginRoot: devDir,
+      fetchImpl: mockFetch,
+      updateSources: sources,
+      enableBackgroundUpdate: false
+    });
+    const devRes = await devEngine.handleRequest({ action: 'applyUpdate' });
+    assert.equal(devRes.ok, false);
+    assert.equal(devRes.skippedDevRepo, true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(devDir, 'plugin.json'), 'utf8')).version, '3.6.0');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

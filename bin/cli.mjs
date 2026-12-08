@@ -29,6 +29,7 @@ const RUNTIME_FILES = [
   'scripts/article-studio-mcp.sh',
   'src/server.mjs',
   'src/engine.mjs',
+  'src/updater.mjs',
   'dist/app.html',
   'README.md',
   'LICENSE'
@@ -44,9 +45,9 @@ const cmd = args.find((a) => !a.startsWith('-')) || 'install';
 function readVersion() {
   try {
     const meta = JSON.parse(readFileSync(join(PKG_ROOT, 'plugin.json'), 'utf8'));
-    return meta.version || '3.5.0';
+    return meta.version || '3.6.0';
   } catch {
-    return '3.5.0';
+    return '3.6.0';
   }
 }
 

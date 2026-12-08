@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://www.npmjs.com/package/article-studio">
-    <img src="https://img.shields.io/badge/npm-v3.5.0-2f8bff?style=flat-square&labelColor=eff4fa" alt="npm v3.5.0" />
+    <img src="https://img.shields.io/badge/npm-v3.6.0-2f8bff?style=flat-square&labelColor=eff4fa" alt="npm v3.6.0" />
   </a>
   <img src="https://img.shields.io/badge/host-Antigravity_Plugin-171717?style=flat-square&labelColor=f4f4f5" alt="Antigravity Plugin" />
   <img src="https://img.shields.io/badge/deps-Zero_Dependencies-10b981?style=flat-square&labelColor=ecfdf5" alt="Zero Dependencies" />
