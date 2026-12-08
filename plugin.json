@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "article-studio",
   "displayName": "Article Studio",
-  "version": "2.1.0",
-  "description": "左聊右画布写作工作台：零配置复用当前对话模型与项目代码写稿，右侧画布专注划线批注、patch_article 局部微 Diff 验收、历史版本回退、本机配图 Skill 联动、中/EN 无损双语切换与四平台一键排版导出。",
+  "version": "3.0.0",
+  "description": "左聊右活页纸写作工作台：44px 极简顶栏、空纸直写、双击段落原地微调、不劫持 Cmd+C 的划线批注、patch_article 局部微 Diff 单条保留/撤回、不偷袭左聊的静默暂存机制，以及可微调的公众号/小红书/Twitter/抖音发布导出。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "打开 Article Studio 右侧画布",

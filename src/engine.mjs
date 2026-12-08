@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SERVER_VERSION = '2.1.0';
+export const SERVER_VERSION = '3.0.0';
 
 const HOME = os.homedir();
 const SKILLS_CACHE_TTL_MS = 60_000;
@@ -330,7 +330,50 @@ function mimeToExt(mime) {
 }
 
 /**
- * 精准局部 Patch 替换（支持精确匹配 + 行尾空白归一化宽松匹配）
+ * 单次精准/空白容错片段替换（供 applyMarkdownPatches 与 revertDiff 共享）
+ */
+function replaceSnippetOnce(source, find, replace) {
+  const next = String(source || '');
+  const target = String(find || '');
+  const replacement = String(replace ?? '');
+  if (!target) return null;
+
+  if (next.includes(target)) {
+    return {
+      markdown: next.replace(target, () => replacement),
+      before: target,
+      after: replacement
+    };
+  }
+
+  const trimmed = target.trim();
+  if (trimmed && next.includes(trimmed)) {
+    return {
+      markdown: next.replace(trimmed, () => replacement.trim()),
+      before: trimmed,
+      after: replacement.trim()
+    };
+  }
+
+  if (trimmed) {
+    const tokens = trimmed.split(/\s+/).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (tokens.length > 1) {
+      const wsRe = new RegExp(tokens.join('\\s+'));
+      const m = next.match(wsRe);
+      if (m) {
+        return {
+          markdown: next.replace(wsRe, () => replacement.trim()),
+          before: m[0],
+          after: replacement.trim()
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 精准局部 Patch 替换（支持精确匹配 + 行尾/连续空白归一化宽松匹配，每条带唯一 diffId 供单条撤回）
  */
 export function applyMarkdownPatches(markdown, edits = []) {
   let next = String(markdown || '');
@@ -342,35 +385,17 @@ export function applyMarkdownPatches(markdown, edits = []) {
     const replace = String(edit?.replace ?? '');
     if (!find) continue;
 
-    if (next.includes(find)) {
-      next = next.replace(find, () => replace);
-      appliedDiffs.push({ before: find, after: replace });
-      continue;
+    const hit = replaceSnippetOnce(next, find, replace);
+    if (hit) {
+      next = hit.markdown;
+      appliedDiffs.push({
+        id: `diff_${crypto.randomUUID().slice(0, 8)}`,
+        before: hit.before,
+        after: hit.after
+      });
+    } else {
+      failedEdits.push({ find: find.slice(0, 80), reason: '未在当前正文中找到精确匹配片段' });
     }
-
-    // 宽松匹配 1：忽略首尾空白差异
-    const trimmedFind = find.trim();
-    if (trimmedFind && next.includes(trimmedFind)) {
-      next = next.replace(trimmedFind, () => replace.trim());
-      appliedDiffs.push({ before: trimmedFind, after: replace.trim() });
-      continue;
-    }
-
-    // 宽松匹配 2：折叠连续空白/换行（兼容浏览器选区合并多空格的场景）
-    if (trimmedFind) {
-      const tokens = trimmedFind.split(/\s+/).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-      if (tokens.length > 1) {
-        const wsRe = new RegExp(tokens.join('\\s+'));
-        const m = next.match(wsRe);
-        if (m) {
-          next = next.replace(wsRe, () => replace.trim());
-          appliedDiffs.push({ before: m[0], after: replace.trim() });
-          continue;
-        }
-      }
-    }
-
-    failedEdits.push({ find: find.slice(0, 80), reason: '未在当前正文中找到精确匹配片段' });
   }
 
   return { markdown: next, appliedDiffs, failedEdits };
@@ -534,10 +559,30 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
       }
     }
 
+    const activeMd = doc.activeLang === 'en' && translations.en?.markdown ? translations.en.markdown : doc.markdown || '';
+    const activeHash = shortHash(activeMd);
+    const channels = {};
+    for (const [ch, val] of Object.entries(doc.channels || {})) {
+      if (val && typeof val === 'object') {
+        channels[ch] = {
+          ...val,
+          stale: Boolean(val.sourceHash && val.sourceHash !== activeHash)
+        };
+      }
+    }
+
+    const lastDiffs = (Array.isArray(doc.lastDiffs) ? doc.lastDiffs : []).map((d, idx) => ({
+      id: String(d?.id || `diff_legacy_${idx}`),
+      before: String(d?.before || ''),
+      after: String(d?.after || '')
+    }));
+
     return {
       ...doc,
       images,
-      translations
+      translations,
+      channels,
+      lastDiffs
     };
   }
 
@@ -628,6 +673,17 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
       }
     }
 
+    // 合并平台派生层 channels
+    const channels = Object.assign({}, existing?.channels || {});
+    if (input.channels && typeof input.channels === 'object') {
+      for (const [k, v] of Object.entries(input.channels)) {
+        if (['wechat', 'xiaohongshu', 'twitter', 'douyin'].includes(k)) {
+          if (v === null) delete channels[k];
+          else if (v && typeof v === 'object') channels[k] = { ...v, updatedAt: v.updatedAt || Date.now() };
+        }
+      }
+    }
+
     // 专门写入某个翻译语种版本（不覆盖主稿）
     if (targetLang && existing && String(input.markdown || '').trim()) {
       const nextVersions = Array.isArray(existing.versions) ? [...existing.versions] : [];
@@ -651,9 +707,10 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
       const record = {
         ...existing,
         translations,
+        channels,
         versions: nextVersions,
         activeLang: targetLang,
-        lastDiffs: Array.isArray(lastDiffs) ? lastDiffs : [],
+        lastDiffs: Array.isArray(lastDiffs) ? lastDiffs : existing?.lastDiffs || [],
         updatedAt: Date.now()
       };
       writeJsonAtomic(path.join(articlesDir, `${id}.json`), record);
@@ -699,8 +756,9 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
       images: nextImages,
       versions,
       translations,
+      channels,
       activeLang: nextActiveLang,
-      lastDiffs: Array.isArray(lastDiffs) ? lastDiffs : [],
+      lastDiffs: Array.isArray(lastDiffs) ? lastDiffs : existing?.lastDiffs || [],
       updatedAt: Date.now()
     };
     writeJsonAtomic(path.join(articlesDir, `${id}.json`), record);
@@ -797,6 +855,89 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
         articles: listArticles(),
         note: String(req?.note || `已精准修改 ${appliedDiffs.length} 处`)
       };
+    }
+
+    if (action === 'revertDiff') {
+      const cfg = loadConfig();
+      const targetId = String(req?.articleId || cfg.activeArticleId || '').trim();
+      const existing = targetId ? readArticleRawById(targetId) : null;
+      if (!existing) return { ok: false, error: '未找到当前文章' };
+
+      const diffId = String(req?.diffId || '').trim();
+      const diffs = Array.isArray(existing.lastDiffs) ? existing.lastDiffs : [];
+      const diffIdx = diffs.findIndex((d) => String(d?.id || '') === diffId);
+      if (diffIdx === -1) return { ok: false, error: '该改动记录已不存在' };
+      const targetDiff = diffs[diffIdx];
+
+      const reqLang = req?.lang === 'en' || req?.lang === 'zh' ? req.lang : existing.activeLang || 'default';
+      const isTr = reqLang !== 'default' && existing.translations?.[reqLang];
+      const baseMarkdown = isTr ? existing.translations[reqLang].markdown : existing.markdown;
+      const baseTitle = isTr ? existing.translations[reqLang].title : existing.title;
+
+      const hit = replaceSnippetOnce(baseMarkdown, targetDiff.after, targetDiff.before);
+      if (!hit) {
+        return {
+          ok: false,
+          error: '该句已被手动改写，无法精准单条撤回，可通过「··· → 版本历史」切回上一版'
+        };
+      }
+
+      const remainingDiffs = diffs.filter((_, i) => i !== diffIdx);
+      const record = upsertArticle(
+        { id: existing.id, title: baseTitle, markdown: hit.markdown },
+        {
+          pushVersion: false,
+          lang: isTr ? reqLang : '',
+          lastDiffs: remainingDiffs
+        }
+      );
+      return { ok: true, article: hydrateArticleForClient(record), articles: listArticles() };
+    }
+
+    if (action === 'acceptDiff') {
+      const cfg = loadConfig();
+      const targetId = String(req?.articleId || cfg.activeArticleId || '').trim();
+      const existing = targetId ? readArticleRawById(targetId) : null;
+      if (!existing) return { ok: false, error: '未找到当前文章' };
+
+      const diffId = String(req?.diffId || '*').trim();
+      const remainingDiffs =
+        diffId === '*'
+          ? []
+          : (Array.isArray(existing.lastDiffs) ? existing.lastDiffs : []).filter((d) => String(d?.id || '') !== diffId);
+      const record = { ...existing, lastDiffs: remainingDiffs, updatedAt: Date.now() };
+      writeJsonAtomic(path.join(articlesDir, `${existing.id}.json`), record);
+      return { ok: true, article: hydrateArticleForClient(record) };
+    }
+
+    if (action === 'saveChannel') {
+      const cfg = loadConfig();
+      const targetId = String(req?.articleId || cfg.activeArticleId || '').trim();
+      const existing = targetId ? readArticleRawById(targetId) : null;
+      if (!existing) return { ok: false, error: '未找到当前文章' };
+
+      const ch = String(req?.channel || '').trim();
+      if (!['wechat', 'xiaohongshu', 'twitter', 'douyin'].includes(ch)) {
+        return { ok: false, error: `不支持的发布渠道: ${ch}` };
+      }
+
+      const activeMd =
+        existing.activeLang === 'en' && existing.translations?.en?.markdown
+          ? existing.translations.en.markdown
+          : existing.markdown || '';
+      const nextChannels = Object.assign({}, existing.channels || {});
+      if (req?.reset) {
+        delete nextChannels[ch];
+      } else {
+        nextChannels[ch] = {
+          ...(req?.payload && typeof req.payload === 'object' ? req.payload : {}),
+          sourceHash: shortHash(activeMd),
+          updatedAt: Date.now()
+        };
+      }
+      const record = { ...existing, channels: nextChannels, updatedAt: Date.now() };
+      writeJsonAtomic(path.join(articlesDir, `${existing.id}.json`), record);
+      return { ok: true, article: hydrateArticleForClient(record) };
     }
 
     if (action === 'getCurrentArticle') {
@@ -915,19 +1056,45 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
     }
 
     if (action === 'saveToDisk') {
+      const cfg = loadConfig();
+      const activeDoc = cfg.activeArticleId ? readArticleRawById(cfg.activeArticleId) : null;
       const title = String(req?.title || 'article').trim();
-      const markdown = String(req?.markdown || '');
-      const fullContent = `# ${title}\n\n${markdown}`.trim() + '\n';
+      const rawMarkdown = String(req?.markdown || '');
       const targetPath = String(req?.targetPath || '').trim();
+
+      // 若正文引用了 asset://img_xxx 锚点，落盘时自动把对应图片导出到同级 <basename>-assets/ 目录并重写为相对路径
+      function materializeMarkdownAndAssets(destFilePath) {
+        const imgMap = new Map();
+        for (const im of activeDoc?.images || []) {
+          if (im?.id && im?.assetFile) imgMap.set(im.id, im.assetFile);
+        }
+        let exportedAssetCount = 0;
+        const baseSlug = path.basename(destFilePath, path.extname(destFilePath));
+        const relDirName = `${baseSlug}-assets`;
+        const rewrittenBody = rawMarkdown.replace(/!\[([^\]]*)\]\(asset:\/\/([a-zA-Z0-9_-]+)\)/g, (full, alt, imgId) => {
+          const assetFile = imgMap.get(imgId);
+          if (!assetFile) return full;
+          const srcAsset = path.join(assetsDir, assetFile);
+          if (!fs.existsSync(srcAsset)) return full;
+          const outAssetDir = path.join(path.dirname(destFilePath), relDirName);
+          fs.mkdirSync(outAssetDir, { recursive: true });
+          fs.copyFileSync(srcAsset, path.join(outAssetDir, assetFile));
+          exportedAssetCount++;
+          return `![${alt}](./${relDirName}/${assetFile})`;
+        });
+        const content = `# ${title}\n\n${rewrittenBody}`.trim() + '\n';
+        fs.mkdirSync(path.dirname(destFilePath), { recursive: true });
+        fs.writeFileSync(destFilePath, content, 'utf8');
+        return { exportedAssetCount };
+      }
 
       if (targetPath) {
         if (SENSITIVE_PATH_RE.test(targetPath)) return { ok: false, error: '禁止写入敏感路径' };
         const resolved = path.resolve(targetPath);
         const ext = path.extname(resolved).toLowerCase();
         if (!ALLOWED_TEXT_EXTS.has(ext)) return { ok: false, error: '仅允许保存为 .md / .markdown / .txt 文件' };
-        fs.mkdirSync(path.dirname(resolved), { recursive: true });
-        fs.writeFileSync(resolved, fullContent, 'utf8');
-        return { ok: true, filePath: resolved };
+        const { exportedAssetCount } = materializeMarkdownAndAssets(resolved);
+        return { ok: true, filePath: resolved, exportedAssetCount };
       }
 
       if (process.platform === 'darwin') {
@@ -938,15 +1105,14 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
           );
           if (!chosen) return { ok: false, cancelled: true };
           const finalPath = ALLOWED_TEXT_EXTS.has(path.extname(chosen).toLowerCase()) ? chosen : `${chosen}.md`;
-          fs.mkdirSync(path.dirname(finalPath), { recursive: true });
-          fs.writeFileSync(finalPath, fullContent, 'utf8');
-          return { ok: true, filePath: finalPath };
+          const { exportedAssetCount } = materializeMarkdownAndAssets(finalPath);
+          return { ok: true, filePath: finalPath, exportedAssetCount };
         } catch (err) {
           if (/User canceled|-128/i.test(String(err?.message || ''))) return { ok: false, cancelled: true };
           return { ok: false, error: '保存取消或失败' };
         }
       }
-      return { ok: false, error: '非 macOS 请使用浏览器下载或点击「让左侧写入当前项目」' };
+      return { ok: false, error: '非 macOS 请使用浏览器下载或点击「写入当前项目」' };
     }
 
     if (action === 'saveExportBundle') {

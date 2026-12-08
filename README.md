@@ -4,13 +4,13 @@
 
 # Article Studio
 
-**左聊写稿，右画布划线改完直接发。**
+**左侧 AI 旁边的一张「共享活页纸」。**
 
-专为 **Google Antigravity** 打造的独立写作与多平台排版插件 · 零配置继承当前对话模型与项目代码 · 零外部依赖
+专为 **Google Antigravity** 打造的极简写作、划线微调与多平台发布插件 · 零配置 · 零外部依赖
 
 <p>
   <a href="https://www.npmjs.com/package/article-studio">
-    <img src="https://img.shields.io/badge/npm-v2.1.0-171717?style=flat-square&labelColor=f4f4f5" alt="npm v2.1.0" />
+    <img src="https://img.shields.io/badge/npm-v3.0.0-171717?style=flat-square&labelColor=f4f4f5" alt="npm v3.0.0" />
   </a>
   <img src="https://img.shields.io/badge/host-Antigravity_Plugin-171717?style=flat-square&labelColor=f4f4f5" alt="Antigravity Plugin" />
   <img src="https://img.shields.io/badge/deps-Zero_Dependencies-10b981?style=flat-square&labelColor=ecfdf5" alt="Zero Dependencies" />
@@ -22,30 +22,30 @@
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="https://github.com/isdou/article-studio/releases/latest">下载最新版</a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="#核心工作流左聊右画布">核心工作流</a>
+  <a href="#核心设计共享活页纸">核心设计</a>
 </p>
 
 </div>
 
 ---
 
-## 核心工作流（左聊右画布）
+## 核心设计：共享活页纸
 
-不需要填表单，不需要配 API Key，也不在右侧多造一个打架的对话框——**100% 复用左侧 Antigravity 主对话的模型、当前项目代码与全部本机 Skills**，右侧专注把审稿、配图和发布做到极致：
+在 450px 宽的侧栏里，把一切重型后台与多层顶栏砍干净——只保留 **1 层 44px 顶栏** 与 **2 个状态（写与改 · 导出发布）**，把 90% 的视野还给文字：
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <h3>左边主对话写稿</h3>
-      <p>零配置直连当前对话模型与工作区。4 张场景卡一键起稿：读当前项目代码写 SEO/产品文、把本段对话整理成文章、从一句想法开写，或直接拖入/导入电脑里的 <code>.md</code> 文件。</p>
+      <h3>开纸即写 · 双击原地改</h3>
+      <p>打开就是一张可打字的活页纸，可直接敲字、拖入 <code>.md</code> 或图片，也可一键让左侧 AI 读当前项目代码起稿。阅读态下<b>双击任意段落原地微调</b>，滚动条纹丝不动。</p>
     </td>
     <td width="33%" valign="top">
-      <h3>右边划线批注 + 局部微 Diff</h3>
-      <p>拖选任意文字写批注并淡黄高亮，攒齐后可选补充总提示词点<b>「发回左侧修改 →」</b>，或<b>「暂存到左侧输入框」</b>继续聊。模型通过 <code>patch_article</code> 仅替换被批注的句子，画布原地绿底高亮验收，并自动保存 <code>v1 / v2 / v3</code> 版本随时回退。</p>
+      <h3>划线不劫持复制 · 单条微 Diff</h3>
+      <p>拖选文字仅浮出不抢焦点的迷你条（<b>批注 / 改字 / 复制</b>，原生 <code>Cmd+C</code> 100% 畅通）；点「改字」0 秒原地改错字。AI 局部修改后，点击任意绿底可对比原句并<b>单条保留或撤回</b>。</p>
     </td>
     <td width="33%" valign="top">
-      <h3>双语、配图与四平台导出</h3>
-      <p>调用本机配图 Skill 或直接拖拽图片上画布；一键<b>译 EN</b> 与无损 <code>中 / EN</code> 切换（中文改稿后自动亮起同步提醒点）；实时预览并导出<b>公众号富文本 / 小红书 3:4 PNG 卡片包 / Twitter Thread / 抖音口播</b>，或一键写入当前项目。</p>
+      <h3>不偷袭左聊 · 可微调发布</h3>
+      <p>所有调用 AI 的动作均支持<b>静默暂存到左侧输入框</b>，绝不打断你正在跑的代码/发版任务。右上角「导出」收拢<b>公众号 / 小红书无水印套卡 / Twitter（中文 140 字加权） / 抖音 / 写入项目</b>，每张卡每条推文均可原地微调。</p>
     </td>
   </tr>
 </table>
@@ -56,13 +56,11 @@
 
 ### 方式一：直接发给你的 AI 助手（推荐）
 
-把这句话发给 **Antigravity**：
-
 ```text
 帮我安装 Article Studio 插件：https://github.com/isdou/article-studio
 ```
 
-> **AI 助手执行指令**：直接运行 `npx -y article-studio`（或 `curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash`）即可完成安装并激活；完成后提醒用户在右侧边栏 `+` 菜单打开 **Article Studio**。
+> **AI 助手执行指令**：运行 `npx -y article-studio`（或 `curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash`）完成安装并激活，提示用户在右侧边栏 `+` 打开 **Article Studio**。
 
 ### 方式二：终端一行命令安装 / 更新
 
@@ -82,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.s
 agy plugin install https://github.com/isdou/article-studio
 ```
 
-或从 [Releases](https://github.com/isdou/article-studio/releases/latest) 下载 `article-studio.zip`，解压放到 `~/.gemini/config/plugins/article-studio/`。
+或从 [Releases](https://github.com/isdou/article-studio/releases/latest) 下载 `article-studio.zip` 解压至 `~/.gemini/config/plugins/article-studio/`。
 
 ### 卸载
 
@@ -92,12 +90,12 @@ npx -y article-studio uninstall
 
 ---
 
-## 使用说明与常见问题
+## 说明与常见问题
 
-- **推荐打开方式**：在 Antigravity **右侧边栏点 `+` → 选择「Article Studio」**，可与左侧主对话无缝联动（一键发送批注、调用项目代码与本机配图 Skill）。也可以在顶栏以全屏视图独立打开，用于专注编辑、拖拽导图与四平台导出。
-- **数据存储位置**：所有文章与配图默认按「文章元数据 + 去重图片资产」分层保存在 `~/.gemini/config/plugin-data/article-studio/`，升级或重装插件不会丢失草稿。
-- **环境要求**：Google Antigravity + Node.js `20+`（零外部 npm 依赖，macOS / Linux 开箱即跑；Windows 需安装 Git Bash）。
-- **与 `antigravity-isdou-theme` 的关系**：Article Studio 完全独立，**无需安装任何主题**即可单独使用；如果你使用 `antigravity-isdou-theme`，主题会自动拉取本仓库同一份正式包，不产生双份冲突。
+- **推荐打开方式**：在 Antigravity **右侧边栏点 `+` → 选择「Article Studio」**，自动跟随宿主深浅主题并与左侧主对话联动。
+- **数据存储**：文章元数据、历史版本、平台微调与 SHA-256 去重图片分层保存在 `~/.gemini/config/plugin-data/article-studio/`，升级插件不丢稿。
+- **环境要求**：Google Antigravity + Node.js `20+`（零外部 npm 依赖；Windows 需安装 Git Bash）。
+- **与 `antigravity-isdou-theme` 的关系**：完全独立，无需任何主题即可单独安装；`antigravity-isdou-theme v0.6.16+` 会自动拉取本仓库同一份正式包。
 
 <div align="center">
   <br />

@@ -93,7 +93,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '2.1.0');
+    assert.equal(SERVER_VERSION, '3.0.0');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -367,6 +367,108 @@ test('Security hardening blocks sensitive paths, fake images, SVG XSS, unsafe sa
     assert.equal(bundle.count, 1);
     assert.ok(fs.existsSync(path.join(bundle.exportDir, 'xhs-01.png')));
     assert.ok(fs.existsSync(path.join(bundle.exportDir, 'caption.txt')));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v3.0.0 hunk-level revertDiff, acceptDiff, channels drift tracking, and asset:// export materialization', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v30-hunk-'));
+  try {
+    const engine = createArticleStudioEngine({ dataDir: tmpDir });
+    const pngPath = path.join(tmpDir, 'cover.png');
+    fs.writeFileSync(pngPath, VALID_PNG_BUFFER);
+
+    // 1. 创建含图片与两段正文的文章
+    const created = await engine.handleRequest({
+      action: 'bootstrap',
+      mode: 'new',
+      title: '共享活页纸测试',
+      markdown: '第一句原话。\n\n第二句原话。',
+      images: [pngPath]
+    });
+    const artId = created.pushedArticle.id;
+    const imgId = created.pushedArticle.images[0].id;
+    assert.ok(imgId.startsWith('img_'));
+
+    // 2. 同时局部修改两处，校验每个 diff 都有唯一 id
+    const patched = await engine.handleRequest({
+      action: 'patchArticle',
+      articleId: artId,
+      edits: [
+        { find: '第一句原话。', replace: '第一句改好。' },
+        { find: '第二句原话。', replace: '第二句改坏。' }
+      ],
+      note: '改 2 处'
+    });
+    assert.equal(patched.ok, true);
+    assert.equal(patched.pushedArticle.lastDiffs.length, 2);
+    const [d1, d2] = patched.pushedArticle.lastDiffs;
+    assert.ok(d1.id && d2.id && d1.id !== d2.id);
+
+    // 3. 仅撤回第二条，第一条好改动必须完好保留
+    const reverted = await engine.handleRequest({
+      action: 'revertDiff',
+      articleId: artId,
+      diffId: d2.id
+    });
+    assert.equal(reverted.ok, true);
+    assert.ok(reverted.article.markdown.includes('第一句改好。'));
+    assert.ok(reverted.article.markdown.includes('第二句原话。'));
+    assert.equal(reverted.article.lastDiffs.length, 1);
+
+    // 4. 保留第一条，lastDiffs 清零
+    const accepted = await engine.handleRequest({
+      action: 'acceptDiff',
+      articleId: artId,
+      diffId: d1.id
+    });
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.article.lastDiffs.length, 0);
+
+    // 5. 保存 Twitter 渠道微调，随后修改主稿触发 stale 漂移检测，再重置
+    const savedCh = await engine.handleRequest({
+      action: 'saveChannel',
+      articleId: artId,
+      channel: 'twitter',
+      payload: { thread: [{ text: '手工精修的推文 1' }] }
+    });
+    assert.equal(savedCh.ok, true);
+    assert.equal(savedCh.article.channels.twitter.stale, false);
+
+    const editedMain = await engine.handleRequest({
+      action: 'saveArticle',
+      article: {
+        id: artId,
+        title: '共享活页纸测试',
+        markdown: `第一句改好。\n\n![封面](asset://${imgId})\n\n第二句原话（已补充）。`
+      }
+    });
+    assert.equal(editedMain.article.channels.twitter.stale, true);
+
+    const resetCh = await engine.handleRequest({
+      action: 'saveChannel',
+      articleId: artId,
+      channel: 'twitter',
+      reset: true
+    });
+    assert.equal(resetCh.article.channels.twitter, undefined);
+
+    // 6. saveToDisk 自动导出 asset:// 图片到同级 <slug>-assets/ 并重写相对路径
+    const outMd = path.join(tmpDir, 'export-post.md');
+    const savedDisk = await engine.handleRequest({
+      action: 'saveToDisk',
+      title: '共享活页纸测试',
+      markdown: editedMain.article.markdown,
+      targetPath: outMd
+    });
+    assert.equal(savedDisk.ok, true);
+    assert.equal(savedDisk.exportedAssetCount, 1);
+    const diskText = fs.readFileSync(outMd, 'utf8');
+    assert.ok(diskText.includes('./export-post-assets/'));
+    assert.ok(!diskText.includes('asset://'));
+    const exportedImgs = fs.readdirSync(path.join(tmpDir, 'export-post-assets'));
+    assert.equal(exportedImgs.length, 1);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
