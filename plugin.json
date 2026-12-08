@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "article-studio",
   "displayName": "Article Studio",
-  "version": "3.3.1",
-  "description": "Folio 书卷美学 × 顶部作品 Tab 极简写作活页纸：零插件内侧边栏、金句高亮（4 种笔触）与 === 手动分页、盘古之白中英文排版、段落刻度尺、毛玻璃选区胶囊、双击原地编辑、单条微 Diff 保留/撤回与可微调多平台发布。",
+  "version": "3.4.0",
+  "description": "Folio 书卷美学 × 左聊右活页纸写作工作台：真实保存状态机与一键导出备份、批注与左侧暂存严格双向同步、跨稿件 AI 任务隔离与手改冲突保护、局部修改按条回填、历史版本预览/差异对比/自动备份回退、顶部工作 Tab + 可搜索作品库，以及金句高亮、=== 手动分页与盘古之白。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "打开 Article Studio 右侧画布",

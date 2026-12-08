@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SERVER_VERSION = '3.3.1';
+export const SERVER_VERSION = '3.4.0';
 
 /**
  * 盘古之白：在中日韩汉字与英文/数字之间自动插入 1 个半角空格
@@ -429,7 +429,7 @@ export function applyMarkdownPatches(markdown, edits = []) {
         after: hit.after
       });
     } else {
-      failedEdits.push({ find: find.slice(0, 80), reason: '未在当前正文中找到精确匹配片段' });
+      failedEdits.push({ find: find.slice(0, 180), reason: '未在当前正文中找到精确匹配片段' });
     }
   }
 
@@ -805,6 +805,14 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
   }
 
   async function handleRequest(req = {}) {
+    try {
+      return await handleRequestInner(req);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async function handleRequestInner(req = {}) {
     const action = String(req?.action || 'bootstrap').trim();
 
     if (action === 'bootstrap') {
@@ -857,8 +865,11 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
       const existing = targetId ? readArticleRawById(targetId) : null;
       if (!existing) return { ok: false, error: '当前画布没有可局部修改的文章，请先用 open_article_studio 创建文章' };
 
-      const reqLang = req?.lang === 'en' || req?.lang === 'zh' ? req.lang : existing.activeLang || 'default';
-      const isTranslation = reqLang !== 'default' && existing.translations?.[reqLang];
+      const reqLang =
+        req?.lang === 'en' || req?.lang === 'zh' || req?.lang === 'default'
+          ? req.lang
+          : existing.activeLang || 'default';
+      const isTranslation = reqLang !== 'default' && reqLang !== 'zh' && Boolean(existing.translations?.[reqLang]);
       const baseTitle = isTranslation ? existing.translations[reqLang].title : existing.title;
       const baseMarkdown = isTranslation ? existing.translations[reqLang].markdown : existing.markdown;
 
@@ -884,11 +895,94 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
 
       return {
         ok: true,
+        isPatch: true,
         appliedCount: appliedDiffs.length,
+        appliedDiffs,
         failedEdits,
         pushedArticle: hydrateArticleForClient(record),
         articles: listArticles(),
         note: String(req?.note || `已精准修改 ${appliedDiffs.length} 处`)
+      };
+    }
+
+    if (action === 'restoreVersion') {
+      const cfg = loadConfig();
+      const targetId = String(req?.articleId || cfg.activeArticleId || '').trim();
+      const existing = targetId ? readArticleRawById(targetId) : null;
+      if (!existing) return { ok: false, error: '未找到要恢复的作品' };
+
+      const versions = Array.isArray(existing.versions) ? [...existing.versions] : [];
+      const versionIdx = Number(req?.versionIndex);
+      const targetVer = versions[versionIdx];
+      if (!targetVer) return { ok: false, error: '目标历史版本不存在' };
+
+      // 1. 先检查当前稿件（含前端可能尚未落盘的最新手改），若与最近快照不同则自动备份一个新版本，绝不丢稿
+      const curLang = req?.currentLang === 'en' ? 'en' : existing.activeLang === 'en' ? 'en' : 'default';
+      const curTitle = String(
+        req?.currentTitle ?? (curLang === 'en' ? existing.translations?.en?.title : existing.title) ?? ''
+      ).trim();
+      const curMarkdown = String(
+        req?.currentMarkdown ?? (curLang === 'en' ? existing.translations?.en?.markdown : existing.markdown) ?? ''
+      );
+      let backupVersion = null;
+      const lastVer = versions[versions.length - 1];
+      if (
+        curMarkdown.trim() &&
+        (!lastVer || lastVer.markdown !== curMarkdown || lastVer.title !== curTitle || (lastVer.lang || 'default') !== curLang)
+      ) {
+        const nextV = nextVersionNumber(versions);
+        versions.push({
+          v: nextV,
+          lang: curLang,
+          title: curTitle || '未命名文章',
+          markdown: curMarkdown,
+          note: `恢复 v${targetVer.v} 前自动备份`,
+          at: Date.now()
+        });
+        if (versions.length > 20) versions.splice(0, versions.length - 20);
+        backupVersion = nextV;
+      }
+
+      // 2. 应用目标版本，同步清空旧 Diff 并自动刷新双语/渠道 stale 标记
+      const nextTranslations = Object.assign({}, existing.translations || {});
+      let nextTitle = existing.title;
+      let nextMarkdown = existing.markdown;
+      let nextActiveLang = 'default';
+
+      if (targetVer.lang === 'en') {
+        nextTranslations.en = {
+          title: targetVer.title || existing.title || 'Untitled',
+          markdown: targetVer.markdown || '',
+          sourceHash: nextTranslations.en?.sourceHash || shortHash(existing.markdown || ''),
+          updatedAt: Date.now()
+        };
+        nextActiveLang = 'en';
+      } else {
+        nextTitle = targetVer.title || existing.title || '未命名文章';
+        nextMarkdown = targetVer.markdown || '';
+        nextActiveLang = 'default';
+      }
+
+      const record = {
+        ...existing,
+        title: nextTitle,
+        markdown: nextMarkdown,
+        translations: nextTranslations,
+        versions,
+        activeLang: nextActiveLang,
+        lastDiffs: [],
+        updatedAt: Date.now()
+      };
+      writeJsonAtomic(path.join(articlesDir, `${existing.id}.json`), record);
+      cfg.activeArticleId = existing.id;
+      saveConfig(cfg);
+      updateIndexWithDoc(record);
+      return {
+        ok: true,
+        backupVersion,
+        restoredVersion: targetVer.v,
+        article: hydrateArticleForClient(record),
+        articles: listArticles()
       };
     }
 
@@ -1029,10 +1123,13 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), m
 
     if (action === 'deleteArticle') {
       const safeId = String(req?.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!safeId) return { ok: false, error: '无效的作品 ID' };
       const p = path.join(articlesDir, `${safeId}.json`);
       try {
         if (fs.existsSync(p)) fs.unlinkSync(p);
-      } catch {}
+      } catch (err) {
+        return { ok: false, error: `删除文件失败: ${err?.message || err}` };
+      }
       const cfg = loadConfig();
       if (cfg.activeArticleId === safeId) {
         cfg.activeArticleId = '';

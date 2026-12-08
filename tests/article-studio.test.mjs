@@ -94,7 +94,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.3.1');
+    assert.equal(SERVER_VERSION, '3.4.0');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -486,4 +486,76 @@ test('applyPanguSpacing inserts natural CJK-Latin spacing while preserving fence
   const out = applyPanguSpacing(input);
   assert.ok(out.includes('在 Antigravity 里用 MCP 写 2 篇文章，支持`inlineCode中文`和[官网](https://joka.qiaomu.ai/test中文)。'));
   assert.ok(out.includes('const label = "代码里的Antigravity不改动";'));
+});
+
+test('v3.4.0 partial patch reporting, atomic restoreVersion auto-backup, and honest deleteArticle errors', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v34-trust-'));
+  try {
+    const engine = createArticleStudioEngine({ dataDir: tmpDir });
+
+    // 1. 创建初始稿件 v1
+    const created = await engine.handleRequest({
+      action: 'bootstrap',
+      mode: 'new',
+      title: '信任架构测试',
+      markdown: '第一段原文。\n\n第二段原文。\n\n第三段原文。',
+      note: 'v1 初稿'
+    });
+    const artId = created.pushedArticle.id;
+    assert.equal(created.pushedArticle.versions.length, 1);
+
+    // 2. 推送英文版（基准为 v1）
+    await engine.handleRequest({
+      action: 'bootstrap',
+      articleId: artId,
+      title: 'Trust Architecture EN',
+      markdown: 'Paragraph 1.\n\nParagraph 2.',
+      lang: 'en',
+      note: 'EN v2'
+    });
+
+    // 3. 切回中文并局部修改：2 处成功、1 处未匹配，必须同时返回 isPatch、appliedDiffs、failedEdits
+    const partial = await engine.handleRequest({
+      action: 'patchArticle',
+      articleId: artId,
+      lang: 'default',
+      edits: [
+        { find: '第一段原文。', replace: '第一段精修。' },
+        { find: '不存在的旧句子。', replace: '不应匹配。' }
+      ],
+      note: '部分命中测试'
+    });
+    assert.equal(partial.ok, true);
+    assert.equal(partial.isPatch, true);
+    assert.equal(partial.appliedCount, 1);
+    assert.equal(partial.appliedDiffs.length, 1);
+    assert.equal(partial.failedEdits.length, 1);
+    assert.ok(partial.failedEdits[0].find.includes('不存在的旧句子'));
+    assert.equal(partial.pushedArticle.lastDiffs.length, 1);
+
+    // 4. 带着前端尚未保存的最新手改去恢复 v1，服务端必须先自动备份当前未保存稿件再恢复 v1，且清空旧 Diff 并标记英文版 stale
+    const restored = await engine.handleRequest({
+      action: 'restoreVersion',
+      articleId: artId,
+      versionIndex: 0,
+      currentLang: 'default',
+      currentTitle: '信任架构测试（手改未存）',
+      currentMarkdown: '第一段精修。\n\n刚手打的灵感段落。\n\n第三段原文。'
+    });
+    assert.equal(restored.ok, true);
+    assert.equal(restored.restoredVersion, 1);
+    assert.ok(typeof restored.backupVersion === 'number' && restored.backupVersion > 1);
+    assert.equal(restored.article.markdown, '第一段原文。\n\n第二段原文。\n\n第三段原文。');
+    assert.equal(restored.article.lastDiffs.length, 0);
+    const backupSnap = restored.article.versions.find((v) => v.v === restored.backupVersion);
+    assert.ok(backupSnap);
+    assert.ok(backupSnap.note.includes('自动备份'));
+    assert.ok(backupSnap.markdown.includes('刚手打的灵感段落'));
+
+    // 5. 空 ID 删除必须诚实返回 ok: false
+    const badDel = await engine.handleRequest({ action: 'deleteArticle', id: '' });
+    assert.equal(badDel.ok, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

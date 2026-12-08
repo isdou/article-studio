@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * plugins/article-studio/src/server.mjs
- * Article Studio v3.3.0 标准 MCP App stdio 服务器（Folio 书卷美学 · 顶部作品 Tab · 金句高亮/手动分页/盘古之白 · 单条 Diff 撤回）
+ * Article Studio v3.4.0 标准 MCP App stdio 服务器（信任架构升级 · 原子版本备份恢复 · 精准部分失败透传）
  */
 import fs from 'node:fs';
 import path from 'node:path';
