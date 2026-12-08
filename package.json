@@ -1,0 +1,54 @@
+{
+  "name": "article-studio",
+  "version": "2.0.0",
+  "description": "左聊右画布写作工作台 — 专为 Google Antigravity 打造的独立写作、划线批注、双语互译与多平台排版 MCP App 插件（零外部依赖）",
+  "license": "MIT",
+  "author": {
+    "name": "isdou",
+    "url": "https://isdou.com"
+  },
+  "homepage": "https://github.com/isdou/article-studio",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/isdou/article-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/isdou/article-studio/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "google-antigravity",
+    "article-studio",
+    "mcp-app",
+    "writing",
+    "seo",
+    "wechat",
+    "xiaohongshu",
+    "twitter",
+    "douyin"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "type": "module",
+  "bin": {
+    "article-studio": "bin/cli.mjs"
+  },
+  "files": [
+    "bin/cli.mjs",
+    "plugin.json",
+    "mcp_config.json",
+    "assets/logo.svg",
+    "skills/article-studio/SKILL.md",
+    "scripts/article-studio-mcp.sh",
+    "src/server.mjs",
+    "src/engine.mjs",
+    "dist/app.html",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "check": "node --check bin/cli.mjs && node --check src/engine.mjs && node --check src/server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

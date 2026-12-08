@@ -1,0 +1,1213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Article Studio</title>
+<style>
+  :root {
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --surface-subtle: #f4f4f5;
+    --surface-hover: #ebebee;
+    --fg: #171717;
+    --fg-2: #52525b;
+    --fg-3: #8a8a93;
+    --border: #eaeaea;
+    --border-strong: #d4d4d8;
+    --accent: #000000;
+    --accent-fg: #ffffff;
+    --dot-online: #10b981;
+    --mark-bg: rgba(250, 204, 21, 0.28);
+    --mark-border: #eab308;
+    --shadow-card: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04);
+    --shadow-pop: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 16px 40px rgba(0, 0, 0, 0.14);
+    --font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  [data-theme="dark"] {
+    --bg: #000000;
+    --surface: #0a0a0a;
+    --surface-subtle: #141416;
+    --surface-hover: #1e1e22;
+    --fg: #ededed;
+    --fg-2: #a1a1aa;
+    --fg-3: #66666e;
+    --border: #242428;
+    --border-strong: #38383f;
+    --accent: #ededed;
+    --accent-fg: #0a0a0a;
+    --mark-bg: rgba(250, 204, 21, 0.22);
+    --mark-border: #ca8a04;
+    --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 8px 24px rgba(0, 0, 0, 0.5);
+    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 18px 44px rgba(0, 0, 0, 0.72);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--fg);
+    font-family: var(--font-sans); font-size: 13px;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  #app { display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; }
+
+  /* 顶部栏 */
+  .topbar {
+    height: 46px; padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .top-left, .top-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .brand { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; }
+  .brand-mark {
+    width: 22px; height: 22px; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface-subtle);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .ver-select {
+    height: 24px; padding: 0 7px; border-radius: 9999px;
+    border: 1px solid var(--border); background: var(--surface-subtle); color: var(--fg-2);
+    font: 500 11px var(--font-mono); outline: none; cursor: pointer;
+  }
+
+  /* 视图导航栏 */
+  .tabbar {
+    height: 40px; padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .tabs { display: inline-flex; align-items: center; gap: 2px; overflow-x: auto; }
+  .tab-btn {
+    height: 28px; padding: 0 10px; border-radius: 6px; border: none;
+    background: transparent; color: var(--fg-2); font: 500 12px var(--font-sans);
+    cursor: pointer; white-space: nowrap; transition: 120ms ease;
+  }
+  .tab-btn:hover { color: var(--fg); background: var(--surface-subtle); }
+  .tab-btn.is-active { background: var(--accent); color: var(--accent-fg); }
+
+  /* 通用控件 */
+  .btn {
+    height: 28px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+    font: 500 12px var(--font-sans); display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    cursor: pointer; white-space: nowrap; transition: 120ms ease;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-subtle); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn.is-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .btn.is-primary:hover:not(:disabled) { opacity: 0.86; background: var(--accent); }
+  .btn.is-ghost { border-color: transparent; background: transparent; color: var(--fg-2); }
+  .btn.is-ghost:hover:not(:disabled) { background: var(--surface-subtle); color: var(--fg); }
+  .icon-btn {
+    width: 28px; height: 28px; padding: 0; border-radius: 6px;
+    border: 1px solid transparent; background: transparent; color: var(--fg-2);
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+  }
+  .icon-btn:hover { background: var(--surface-subtle); color: var(--fg); border-color: var(--border); }
+  .input, .textarea, .select {
+    width: 100%; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--fg); font: 12.5px/1.55 var(--font-sans);
+    padding: 7px 10px; outline: none;
+  }
+  .input:focus, .textarea:focus, .select:focus { border-color: var(--fg); }
+
+  /* 主体画布 */
+  .workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+  .canvas-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 18px 28px; display: flex; flex-direction: column; align-items: center; }
+  .canvas-inner { width: min(680px, 100%); display: flex; flex-direction: column; }
+
+  /* 空态：4 张极简场景启动卡（学 Colab Studio） */
+  .launcher { width: min(560px, 100%); margin: auto 0; padding: 12px 0; }
+  .launcher-eyebrow {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 9999px; border: 1px solid var(--border);
+    background: var(--surface); font-size: 11px; color: var(--fg-2); margin-bottom: 12px;
+  }
+  .status-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--dot-online); flex-shrink: 0; }
+  .launcher h1 { margin: 0; font-size: clamp(20px, 4vw, 26px); font-weight: 600; letter-spacing: -0.035em; }
+  .launcher-sub { margin: 8px 0 20px; font-size: 12.5px; color: var(--fg-2); line-height: 1.65; }
+  .scene-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  @media (min-width: 520px) { .scene-grid { grid-template-columns: 1fr 1fr; } }
+  .scene-card {
+    text-align: left; padding: 14px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
+    cursor: pointer; transition: border-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+    display: flex; flex-direction: column; gap: 6px; font-family: inherit;
+  }
+  .scene-card:hover { border-color: var(--fg); box-shadow: var(--shadow-card); transform: translateY(-1px); }
+  .scene-ico {
+    width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg); display: inline-flex; align-items: center; justify-content: center; color: var(--fg);
+  }
+  .scene-title { font-size: 13px; font-weight: 600; letter-spacing: -0.015em; }
+  .scene-desc { font-size: 11.5px; color: var(--fg-2); line-height: 1.5; }
+
+  /* 审稿画布 */
+  .doc-head-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .doc-title-input {
+    width: 100%; border: none; background: transparent; color: var(--fg);
+    font: 700 22px/1.35 var(--font-sans); letter-spacing: -0.035em; outline: none; margin-bottom: 14px;
+  }
+  .doc-reader { font-size: 14.5px; line-height: 1.88; color: var(--fg); user-select: text; cursor: text; }
+  .doc-reader h2 { font-size: 17px; font-weight: 650; margin: 24px 0 10px; letter-spacing: -0.02em; }
+  .doc-reader h3 { font-size: 15px; font-weight: 650; margin: 18px 0 8px; }
+  .doc-reader p { margin: 0 0 14px; }
+  .doc-reader blockquote { margin: 14px 0; padding: 8px 12px; border-left: 2px solid var(--fg); background: var(--surface-subtle); color: var(--fg-2); }
+  .doc-reader mark.ann-mark {
+    background: var(--mark-bg); color: inherit; border-bottom: 1.5px solid var(--mark-border);
+    border-radius: 2px; padding: 0 1px; cursor: pointer;
+  }
+  .doc-raw {
+    width: 100%; min-height: 440px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: var(--fg); font: 14px/1.8 var(--font-sans);
+    padding: 14px 16px; outline: none; resize: vertical;
+  }
+
+  /* 划线浮动批注气泡 */
+  .ann-bubble {
+    position: fixed; z-index: 50; width: min(320px, 90vw);
+    border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-pop);
+    padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .ann-quote-preview {
+    font-size: 11px; color: var(--fg-2); background: var(--surface-subtle);
+    padding: 5px 8px; border-radius: 5px; border-left: 2px solid var(--mark-border);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* 底部批注汇总悬浮条 */
+  .ann-dock {
+    padding: 10px 14px; border-top: 1px solid var(--border);
+    background: var(--surface); flex-shrink: 0;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .ann-dock-inner { width: min(680px, 100%); display: flex; flex-direction: column; gap: 8px; }
+  .ann-dock-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ann-list { max-height: 180px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+  .ann-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .ann-item:last-child { border-bottom: none; }
+
+  /* 图片缩略条 */
+  .img-strip { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .img-thumb { position: relative; width: 96px; height: 64px; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); }
+  .img-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .img-thumb-del { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 9999px; border: none; background: rgba(0,0,0,0.7); color: #fff; font-size: 10px; cursor: pointer; }
+
+  /* 多平台预览 */
+  .wechat-frame { width: min(440px, 100%); border-radius: 12px; border: 1px solid var(--border); background: #fff; color: #171717; padding: 22px 20px; box-shadow: var(--shadow-card); }
+  .card-strip { width: 100%; display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+  .xhs-card { width: 210px; height: 280px; flex-shrink: 0; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+  .xhs-card.theme-editorial { background: #fff; color: #171717; border: 1px solid #e5e5e5; }
+  .xhs-card.theme-obsidian { background: #0a0a0a; color: #ededed; border: 1px solid #262626; }
+  .xhs-card.theme-warm { background: #faf8f5; color: #1c1917; border: 1px solid #e7e2da; }
+  .x-stream { width: min(540px, 100%); display: flex; flex-direction: column; gap: 10px; }
+  .x-tweet { border-radius: 10px; border: 1px solid var(--border); background: var(--surface); padding: 12px 14px; }
+  .x-tweet-head { display: flex; justify-content: space-between; font: 11px var(--font-mono); color: var(--fg-3); margin-bottom: 6px; }
+  .x-tweet-body { font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
+
+  /* Onboarding 引导页（学 Colab Studio 节奏 + Vercel Geist 视觉） */
+  .ob-screen { flex: 1; overflow-y: auto; padding: 22px 18px; display: flex; flex-direction: column; width: min(480px, 100%); margin: 0 auto; }
+  .ob-body { margin: auto 0; padding: 24px 0 16px; }
+  .ob-kicker { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9999px; border: 1px solid var(--border); background: var(--surface); font-size: 11px; color: var(--fg-2); }
+  .ob-title { margin: 14px 0 8px; font-size: clamp(22px, 4.5vw, 26px); font-weight: 600; letter-spacing: -0.035em; line-height: 1.3; }
+  .ob-desc { margin: 0; font-size: 12.5px; line-height: 1.75; color: var(--fg-2); }
+  .ob-card { margin-top: 18px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-card); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .ob-status { display: flex; align-items: center; gap: 10px; padding-bottom: 13px; border-bottom: 1px solid var(--border); }
+  .ob-perms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 11px; }
+  .ob-perms li { display: flex; align-items: flex-start; gap: 10px; }
+  .ob-perm-ico { width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); display: inline-flex; align-items: center; justify-content: center; color: var(--fg-2); flex-shrink: 0; margin-top: 1px; }
+  .ob-perms b { display: block; font-size: 12.5px; font-weight: 600; }
+  .ob-perms span { display: block; font-size: 11.5px; color: var(--fg-2); line-height: 1.5; margin-top: 2px; }
+  .ob-footer { text-align: center; font-size: 11px; color: var(--fg-3); padding-top: 8px; }
+
+  /* 抽屉与弹层 */
+  .mask { position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,0.36); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 14px; }
+  .mask.is-drawer { justify-content: flex-end; padding: 0; }
+  .drawer { width: min(300px, 88%); height: 100%; background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column; box-shadow: var(--shadow-pop); }
+  .popover { width: min(420px, 100%); max-height: 86%; overflow-y: auto; border-radius: 10px; background: var(--surface); padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow-pop); }
+  .skill-row { padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); cursor: pointer; }
+  .skill-row.is-on { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+  .guide-steps { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .guide-steps li { display: flex; gap: 10px; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); }
+  .guide-num { width: 20px; height: 20px; border-radius: 9999px; background: var(--accent); color: var(--accent-fg); font: 600 11px var(--font-mono); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 40; padding: 7px 14px; border-radius: 9999px; background: var(--accent); color: var(--accent-fg); font-size: 12px; font-weight: 500; box-shadow: var(--shadow-pop); white-space: nowrap; }
+  .toast.is-err { background: #e11d48; color: #fff; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(() => {
+  /* SEP-1865 MCP Apps Host Bridge */
+  let rpcId = 1, connected = false;
+  const pending = new Map();
+
+  function applyHostContext(ctx) {
+    if (!ctx || typeof ctx !== 'object') return;
+    if ((ctx.theme === 'dark' || ctx.theme === 'light') && !state.manualTheme) {
+      state.theme = ctx.theme;
+      document.documentElement.setAttribute('data-theme', ctx.theme);
+    }
+  }
+  function postRpc(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = rpcId++;
+      const timer = setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('请求超时')); } }, 120000);
+      pending.set(id, { resolve, reject, timer });
+      window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+    });
+  }
+  function postNotification(method, params) { window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*'); }
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
+    if (msg.id !== undefined && pending.has(msg.id)) {
+      const entry = pending.get(msg.id); pending.delete(msg.id); clearTimeout(entry.timer);
+      if (msg.error) entry.reject(new Error(msg.error.message || 'RPC Error'));
+      else entry.resolve(msg.result);
+      return;
+    }
+    if (msg.method === 'ping' && msg.id !== undefined) { window.parent.postMessage({ jsonrpc: '2.0', id: msg.id, result: {} }, '*'); return; }
+    if (msg.method === 'ui/notifications/host-context-changed') { applyHostContext(msg.params); return; }
+    if (msg.method === 'ui/notifications/tool-result') {
+      const sc = msg.params && msg.params.structuredContent;
+      if (sc && sc.ok) hydrateBootstrap(sc);
+    }
+  });
+
+  async function callServer(action, payload = {}) {
+    if (!connected) return { ok: false, error: '正在连接 Article Studio…' };
+    try {
+      const res = await postRpc('tools/call', { name: 'article_studio_rpc', arguments: { action, payload } });
+      if (res && res.structuredContent) return res.structuredContent;
+      const text = res && res.content && res.content[0] && res.content[0].text;
+      if (text) { try { return JSON.parse(text); } catch { return { ok: !res.isError, text }; } }
+      return { ok: false, error: '空响应' };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : '调用失败' };
+    }
+  }
+
+  async function sendToConversation(text) {
+    if (!state.canMessageHost) {
+      showToast('当前为全屏模式无绑定对话，请在右侧边栏打开以联动主对话', 'err');
+      return false;
+    }
+    try {
+      const res = await postRpc('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+      if (res && res.isError) { showToast('发送到主对话失败', 'err'); return false; }
+      return true;
+    } catch (err) {
+      showToast((err && err.message) || '发送失败', 'err');
+      return false;
+    }
+  }
+
+  const ICONS = {
+    pen: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M11.5 2.5a1.8 1.8 0 0 1 2.5 2.5L6.2 12.8 2.5 13.5l.7-3.7Z"/></svg>',
+    code: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/></svg>',
+    chat: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 4.2A1.7 1.7 0 0 1 4.7 2.5h6.6A1.7 1.7 0 0 1 13 4.2v5.1a1.7 1.7 0 0 1-1.7 1.7H6.5L3 13.5V4.2Z"/></svg>',
+    folder: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.3 1.5h5.3A1.2 1.2 0 0 1 14 5.7v6.1a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8V4.2Z"/></svg>',
+    image: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="5.5" cy="6.2" r="1"/><path d="m14 10.5-3.2-3.2L4.5 13"/></svg>',
+    save: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M3 2.5h8.2L13.5 4.8V13a.8.8 0 0 1-.8.8H3.3a.8.8 0 0 1-.8-.8V3.3a.8.8 0 0 1 .5-.8Z"/><path d="M5.5 2.5v3.5h5V2.5M5 13.5v-4h6v4"/></svg>',
+    history: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M2.8 8a5.2 5.2 0 1 0 1.2-3.3L2.5 6.2"/><path d="M2.5 3.2v3h3"/><path d="M8 5.2V8l2 1.3"/></svg>',
+    help: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M6.2 6.3a1.9 1.9 0 0 1 3.5.9c0 1.2-1.7 1.4-1.7 2.4"/><circle cx="8" cy="11.6" r=".5" fill="currentColor"/></svg>',
+    moon: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M13 9.5A5.2 5.2 0 1 1 6.5 3a4.2 4.2 0 0 0 6.5 6.5Z"/></svg>',
+    sun: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5"/></svg>',
+    layers: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="m8 2.2 6 3.3-6 3.3-6-3.3 6-3.3Z"/><path d="m2 8.2 6 3.3 6-3.3"/></svg>',
+    spark: '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 1.5 9.6 6.4 14.5 8 9.6 9.6 8 14.5 6.4 9.6 1.5 8 6.4 6.4Z"/></svg>'
+  };
+
+  const WECHAT_THEMES = {
+    minimal: { label: '极简黑白', accent: '#171717', quoteBg: '#f5f5f5', quoteBorder: '#171717', text: '#262626' },
+    editorial: { label: '杂志暖纸', accent: '#9a3412', quoteBg: '#fff7ed', quoteBorder: '#c2410c', text: '#292524' },
+    cobalt: { label: '科技钴蓝', accent: '#0070f3', quoteBg: '#eff6ff', quoteBorder: '#0070f3', text: '#1e293b' },
+    emerald: { label: '翡翠清新', accent: '#047857', quoteBg: '#ecfdf5', quoteBorder: '#059669', text: '#1f2937' }
+  };
+  const CARD_THEMES = {
+    editorial: { label: '纯白', bg: '#ffffff', fg: '#171717', sub: '#525252', accent: '#000000', border: '#e5e5e5' },
+    obsidian: { label: '纯黑', bg: '#0a0a0a', fg: '#ededed', sub: '#a1a1aa', accent: '#ededed', border: '#262626' },
+    warm: { label: '暖纸', bg: '#faf8f5', fg: '#1c1917', sub: '#78716c', accent: '#1c1917', border: '#e7e2da' }
+  };
+
+  const state = {
+    theme: 'light',
+    manualTheme: false,
+    canMessageHost: false,
+    canUpdateContext: false,
+    bootstrapped: false,
+    showOnboarding: true,
+    view: 'review', // review | wechat | xiaohongshu | twitter | douyin
+    docMode: 'annotate', // annotate | raw
+    showHistory: false,
+    showAnnList: true,
+    popover: '', // '' | 'scene-seo' | 'scene-idea' | 'scene-local' | 'images' | 'write-project' | 'guide'
+    skillScope: 'image',
+    selectedImageSkillId: '',
+    toast: null,
+    skills: [],
+    projects: [],
+    articles: [],
+    wechatTheme: 'minimal',
+    cardTheme: 'editorial',
+    twitterMode: 'thread',
+    douyinMode: 'cards',
+    annotations: [], // { id, quote, comment }
+    annSummaryPrompt: '',
+    annAttachedToChat: false,
+    activeLang: 'default', // default | en | zh
+    selectionBubble: null, // { quote, x, y }
+    article: { id: '', title: '', projectPath: '', markdown: '', images: [], versions: [], translations: {} }
+  };
+
+  let toastTimer = null;
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function showToast(msg, tone = 'ok') {
+    state.toast = { msg, tone };
+    if (toastTimer) clearTimeout(toastTimer);
+    render();
+    toastTimer = setTimeout(() => { state.toast = null; render(); }, 2800);
+  }
+
+  function hydrateBootstrap(res) {
+    state.bootstrapped = true;
+    state.skills = res.skills || [];
+    state.projects = res.projects || [];
+    state.articles = res.articles || [];
+    if (res.config && typeof res.config.onboardingCompleted === 'boolean') {
+      state.showOnboarding = !res.config.onboardingCompleted;
+    }
+    if (!state.selectedImageSkillId) {
+      const firstImg = state.skills.find((s) => s.role === 'image' || s.role === 'both');
+      state.selectedImageSkillId = (res.config && res.config.defaultImageSkillId) || (firstImg && firstImg.id) || '';
+    }
+    if (res.pushedArticle) {
+      state.article = Object.assign({ images: [], versions: [], translations: {} }, res.pushedArticle);
+      state.activeLang = res.pushedArticle.activeLang || 'default';
+      state.annotations = [];
+      state.annSummaryPrompt = '';
+      state.annAttachedToChat = false;
+      state.selectionBubble = null;
+      state.showOnboarding = false;
+      state.popover = '';
+      state.view = 'review';
+      showToast(res.note ? `画布已更新：${res.note}` : `画布已更新（v${state.article.versions.length || 1}）`);
+    } else if (res.activeArticle && !state.article.markdown.trim()) {
+      state.article = Object.assign({ images: [], versions: [], translations: {} }, res.activeArticle);
+      state.activeLang = 'default';
+    }
+    render();
+  }
+
+  function renderMarkdownWithHighlights(md) {
+    let html = String(md || '')
+      .split(/\r?\n/)
+      .map((raw) => {
+        const line = raw.trim();
+        if (!line || /^#\s+/.test(line)) return '';
+        const fmt = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code style="background:var(--surface-subtle);padding:1px 5px;border-radius:4px;font-family:var(--font-mono);font-size:12.5px;">$1</code>');
+        if (/^##\s+/.test(line)) return `<h2>${fmt(line.replace(/^##\s+/, ''))}</h2>`;
+        if (/^###\s+/.test(line)) return `<h3>${fmt(line.replace(/^###\s+/, ''))}</h3>`;
+        if (/^>\s+/.test(line)) return `<blockquote>${fmt(line.replace(/^>\s+/, ''))}</blockquote>`;
+        if (/^[-*]\s+/.test(line)) return `<p>• ${fmt(line.replace(/^[-*]\s+/, ''))}</p>`;
+        return `<p>${fmt(line)}</p>`;
+      })
+      .join('');
+    for (const ann of state.annotations) {
+      const q = esc(ann.quote);
+      if (q && html.includes(q)) html = html.replace(q, `<mark class="ann-mark" title="${esc(ann.comment)}">${q}</mark>`);
+    }
+    return html;
+  }
+
+  function getActiveDoc() {
+    const tr = state.article.translations || {};
+    if (state.activeLang !== 'default' && tr[state.activeLang]) {
+      return { title: tr[state.activeLang].title || state.article.title, markdown: tr[state.activeLang].markdown || '' };
+    }
+    return { title: state.article.title || '', markdown: state.article.markdown || '' };
+  }
+
+  function setActiveDocField(field, val) {
+    if (state.activeLang !== 'default' && state.article.translations && state.article.translations[state.activeLang]) {
+      state.article.translations[state.activeLang][field] = val;
+    } else {
+      state.article[field] = val;
+    }
+  }
+
+  function buildPlatformData() {
+    const cur = getActiveDoc();
+    const title = cur.title.trim() || '未命名文章';
+    const body = cur.markdown.trim();
+    const imgs = (state.article.images || []).filter((i) => i.dataUrl);
+    const paras = body.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+    const plain = paras.map((p) => p.replace(/^#{1,6}\s+/, '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim()).filter(Boolean);
+
+    const cards = [{ type: 'cover', badge: 'COVER', heading: title, body: (plain[0] || '').slice(0, 66) }];
+    const chunks = [];
+    let acc = '';
+    for (const p of paras) {
+      const c = p.replace(/\*\*(.*?)\*\*/g, '$1');
+      if (acc && (acc.length + c.length > 150 || /^#{1,3}\s+/.test(p))) { chunks.push(acc.trim()); acc = c; }
+      else acc = acc ? acc + '\n\n' + c : c;
+    }
+    if (acc.trim()) chunks.push(acc.trim());
+    chunks.slice(0, 6).forEach((chunk, idx) => {
+      const lines = chunk.split('\n').filter(Boolean);
+      let heading = '0' + (idx + 1), cardBody = chunk;
+      if (/^#{1,3}\s+/.test(lines[0] || '')) { heading = lines[0].replace(/^#{1,3}\s+/, '').trim(); cardBody = lines.slice(1).join('\n').trim() || heading; }
+      cards.push({ type: 'page', badge: '0' + (idx + 1), heading, body: cardBody.slice(0, 200) });
+    });
+
+    const thread = [{ index: 1, text: (title + '\n\n' + (plain[0] ? plain[0].slice(0, 140) : '')).trim() }];
+    let buf = '';
+    for (const l of plain.slice(1)) {
+      if (buf && buf.length + l.length + 2 > 240) { thread.push({ index: thread.length + 1, text: buf.trim() }); buf = l; }
+      else buf = buf ? buf + '\n\n' + l : l;
+    }
+    if (buf.trim()) thread.push({ index: thread.length + 1, text: buf.trim() });
+
+    return {
+      title, imgs,
+      wechat: { title, markdown: body },
+      xiaohongshu: { title, cards, caption: [title, '', ...plain.slice(0, 3).map((l) => l.slice(0, 120)), '', '#内容创作 #效率工具'].join('\n') },
+      twitter: { articleTitle: title, articleMarkdown: body, thread },
+      douyin: {
+        title, cards,
+        spoken: [
+          { tag: '黄金 3 秒', text: ((plain[0] || title).slice(0, 48) + '——这条讲透，建议先收藏。').trim() },
+          ...plain.slice(1, 6).map((l, idx) => ({ tag: '第 ' + (idx + 1) + ' 段', text: l })),
+          { tag: '互动收尾', text: '你怎么看？评论区聊聊。' }
+        ]
+      }
+    };
+  }
+
+  function toWechatHtml(md, title, themeKey, imgs) {
+    const theme = WECHAT_THEMES[themeKey] || WECHAT_THEMES.minimal;
+    const parts = [];
+    if (title) parts.push(`<h1 style="font-size:20px;line-height:1.4;font-weight:700;color:#111;margin:0 0 14px;">${esc(title)}</h1>`);
+    if (imgs[0] && imgs[0].dataUrl) parts.push(`<p style="margin:0 0 16px;"><img src="${imgs[0].dataUrl}" style="width:100%;border-radius:8px;display:block;"/></p>`);
+    let imgIdx = 1, pCount = 0;
+    const fmt = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, `<strong style="color:${theme.accent};font-weight:600;">$1</strong>`).replace(/`([^`]+)`/g, '<code style="background:#f3f4f6;padding:2px 5px;border-radius:4px;font-size:13px;">$1</code>');
+    for (const raw of String(md || '').split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || /^#\s+/.test(line)) continue;
+      if (/^##\s+/.test(line)) parts.push(`<h2 style="font-size:16.5px;font-weight:700;color:${theme.accent};margin:22px 0 10px;padding-left:10px;border-left:3px solid ${theme.accent};">${fmt(line.replace(/^##\s+/, ''))}</h2>`);
+      else if (/^###\s+/.test(line)) parts.push(`<h3 style="font-size:15px;font-weight:700;color:#111;margin:16px 0 8px;">${fmt(line.replace(/^###\s+/, ''))}</h3>`);
+      else if (/^>\s+/.test(line)) parts.push(`<blockquote style="margin:12px 0;padding:10px 12px;background:${theme.quoteBg};border-left:3px solid ${theme.quoteBorder};color:#444;font-size:14px;line-height:1.7;">${fmt(line.replace(/^>\s+/, ''))}</blockquote>`);
+      else if (/^[-*]\s+/.test(line)) parts.push(`<p style="margin:5px 0;padding-left:12px;font-size:14.5px;line-height:1.8;color:${theme.text};">• ${fmt(line.replace(/^[-*]\s+/, ''))}</p>`);
+      else {
+        parts.push(`<p style="margin:0 0 13px;font-size:14.5px;line-height:1.85;color:${theme.text};">${fmt(line)}</p>`);
+        pCount++;
+        if (pCount % 4 === 0 && imgs[imgIdx] && imgs[imgIdx].dataUrl) {
+          parts.push(`<p style="margin:14px 0;"><img src="${imgs[imgIdx].dataUrl}" style="width:100%;border-radius:8px;display:block;"/></p>`);
+          imgIdx++;
+        }
+      }
+    }
+    return `<section style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;">${parts.join('')}</section>`;
+  }
+
+  async function copyRich(html, plain) {
+    try {
+      if (navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain || html], { type: 'text/plain' }) })]);
+        return showToast('已复制公众号富文本');
+      }
+    } catch {}
+    try { await navigator.clipboard.writeText(plain || html); showToast('已复制到剪贴板'); } catch { showToast('复制失败', 'err'); }
+  }
+  async function copyText(t, msg = '已复制到剪贴板') {
+    try { await navigator.clipboard.writeText(String(t || '')); showToast(msg); } catch { showToast('复制失败', 'err'); }
+  }
+  function wrapLines(ctx, text, maxW) {
+    const out = [];
+    for (const p of String(text || '').split(/\r?\n/)) {
+      if (!p.trim()) { out.push(''); continue; }
+      let cur = '';
+      for (const ch of p) { if (ctx.measureText(cur + ch).width > maxW && cur) { out.push(cur); cur = ch; } else cur += ch; }
+      if (cur) out.push(cur);
+    }
+    return out;
+  }
+  function exportCardsPng(cards, prefix) {
+    const theme = CARD_THEMES[state.cardTheme] || CARD_THEMES.editorial;
+    cards.forEach((card, idx) => {
+      const c = document.createElement('canvas'); c.width = 1080; c.height = 1440;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, 1080, 1440);
+      ctx.fillStyle = theme.accent; ctx.font = '600 28px -apple-system, "PingFang SC", sans-serif'; ctx.fillText(String(card.badge || ''), 84, 120);
+      ctx.fillStyle = theme.fg; ctx.font = card.type === 'cover' ? '700 72px -apple-system, "PingFang SC", sans-serif' : '700 54px -apple-system, "PingFang SC", sans-serif';
+      let y = card.type === 'cover' ? 280 : 230;
+      for (const l of wrapLines(ctx, card.heading || '', 912).slice(0, 5)) { ctx.fillText(l, 84, y); y += (card.type === 'cover' ? 98 : 74); }
+      y += 36; ctx.fillStyle = theme.sub; ctx.font = '400 38px -apple-system, "PingFang SC", sans-serif';
+      for (const l of wrapLines(ctx, card.body || '', 912).slice(0, 14)) { ctx.fillText(l, 84, y); y += 58; }
+      ctx.strokeStyle = theme.border; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(84, 1320); ctx.lineTo(996, 1320); ctx.stroke();
+      ctx.fillStyle = theme.sub; ctx.font = '500 24px -apple-system, sans-serif'; ctx.fillText('Article Studio', 84, 1372);
+      const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `${prefix}-${String(idx + 1).padStart(2, '0')}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+    });
+    showToast(`已导出 ${cards.length} 张 1080×1440 PNG 卡片`);
+  }
+
+  function renderOnboarding() {
+    const imgSkillCount = state.skills.filter((s) => s.role === 'image' || s.role === 'both').length;
+    const summary = state.canMessageHost
+      ? `已联动左侧主对话 · 自动继承当前模型与项目 · ${imgSkillCount} 个配图 Skill 就绪`
+      : `已扫描 ${state.skills.length} 个本机 Skill · 建议在右侧边栏打开以联动主对话`;
+    return `<div class="ob-screen">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="brand"><span class="brand-mark">${ICONS.pen}</span><span>Article Studio</span></div>
+        <button class="icon-btn" data-act="toggleTheme">${state.theme === 'dark' ? ICONS.sun : ICONS.moon}</button>
+      </div>
+      <div class="ob-body">
+        <div class="ob-kicker">${ICONS.spark}<span>左聊写稿 · 右画布审稿排版</span></div>
+        <h1 class="ob-title">在左边聊着写，在右边划线改完直接发。</h1>
+        <p class="ob-desc">零配置，直接继承你左侧主对话选好的模型、项目源码和全部 Skill。右边专注审稿、配图、四平台排版与写入项目。</p>
+        <div class="ob-card">
+          <div class="ob-status">
+            <span class="status-dot"></span>
+            <div>
+              <div style="font-size:13px;font-weight:600;">已连接当前对话工作区</div>
+              <div style="font-size:11.5px;color:var(--fg-2);font-family:var(--font-mono);margin-top:2px;">${esc(summary)}</div>
+            </div>
+          </div>
+          <ul class="ob-perms">
+            <li><span class="ob-perm-ico">${ICONS.chat}</span><div><b>左边主对话写稿，天然懂你的代码</b><span>直接用当前对话模型和项目文件写 SEO 文、产品发布稿或踩坑复盘，写完自动铺满右边画布。</span></div></li>
+            <li><span class="ob-perm-ico">${ICONS.pen}</span><div><b>右边划线批注，全部批完再统一改</b><span>像审稿一样拖选多处文字写下修改意见，攒齐后一键发回左边主对话统一修改，自动记录版本。</span></div></li>
+            <li><span class="ob-perm-ico">${ICONS.layers}</span><div><b>自由配图、四平台排版与写入项目</b><span>按需挂载本机配图 Skill 或拖入截图，一键切换公众号 / 小红书 / Twitter / 抖音，或直接写入项目目录。</span></div></li>
+          </ul>
+          <button class="btn is-primary" style="height:38px;width:100%;font-size:13px;" data-act="completeOnboarding">开始使用</button>
+        </div>
+      </div>
+      <div class="ob-footer">无需 API Key · 自动继承当前对话模型与全部本地能力</div>
+    </div>`;
+  }
+
+  function renderEmptyLauncher() {
+    return `<div class="canvas-scroll"><div class="launcher">
+      <div class="launcher-eyebrow"><span class="status-dot"></span><span>已联动左侧主对话</span></div>
+      <h1>今天想写点什么？</h1>
+      <p class="launcher-sub">选一个场景立刻在左侧主对话开写，成稿会自动推送到这里供你划线批注与多平台排版。</p>
+      <div class="scene-grid">
+        <button class="scene-card" data-act="openPopover" data-pop="scene-seo">
+          <span class="scene-ico">${ICONS.code}</span>
+          <span class="scene-title">读当前项目写 SEO / 产品文</span>
+          <span class="scene-desc">直接读取当前工作区的源码、路由与文档，写出不编造细节的产品或 SEO 文章。</span>
+        </button>
+        <button class="scene-card" data-act="triggerChatSummary">
+          <span class="scene-ico">${ICONS.chat}</span>
+          <span class="scene-title">把这段对话整理成文章</span>
+          <span class="scene-desc">把刚才在左侧聊过的方案、结论或踩坑复盘，直接提炼成一篇结构清晰的长文。</span>
+        </button>
+        <button class="scene-card" data-act="openPopover" data-pop="scene-idea">
+          <span class="scene-ico">${ICONS.pen}</span>
+          <span class="scene-title">从一句想法 / 选题开写</span>
+          <span class="scene-desc">丢一段随想、一句吐槽或简单大纲，让当前对话模型直接起稿推到画布。</span>
+        </button>
+        <button class="scene-card" data-act="openPopover" data-pop="scene-local">
+          <span class="scene-ico">${ICONS.folder}</span>
+          <span class="scene-title">打开本地文件 / 选文件夹</span>
+          <span class="scene-desc">导入电脑已有 .md 直接审稿排版，或指定其他本地项目文件夹供左侧读取写稿。</span>
+        </button>
+      </div>
+    </div></div>`;
+  }
+
+  function renderReviewCanvas() {
+    const cur = getActiveDoc();
+    if (!cur.markdown.trim() && !state.article.markdown.trim()) return renderEmptyLauncher();
+
+    const imgStrip = (state.article.images || []).length
+      ? `<div class="img-strip">${state.article.images.map((im, i) => `<div class="img-thumb"><img src="${im.dataUrl}"/><button class="img-thumb-del" data-act="removeImage" data-idx="${i}">✕</button></div>`).join('')}</div>`
+      : '';
+
+    const wc = cur.markdown.replace(/\s+/g, '').length;
+    return `<div class="canvas-scroll"><div class="canvas-inner">
+      <div class="doc-head-bar">
+        <span style="font-size:11.5px;color:var(--fg-3);">${state.docMode === 'annotate' ? `拖选任意句子即可划线批注 · ${wc} 字` : `直接手改 Markdown · ${wc} 字`}</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn" data-act="toggleDocMode">${state.docMode === 'annotate' ? '直接手改' : '返回划线批注'}</button>
+        </div>
+      </div>
+      <input class="doc-title-input" data-bind="title" placeholder="文章标题" value="${esc(cur.title)}" />
+      ${imgStrip}
+      ${state.docMode === 'annotate'
+        ? `<div class="doc-reader" id="doc-reader">${renderMarkdownWithHighlights(cur.markdown)}</div>`
+        : `<textarea class="doc-raw" data-bind="markdown">${esc(cur.markdown)}</textarea>`}
+    </div></div>
+    ${state.annotations.length ? `<div class="ann-dock"><div class="ann-dock-inner">
+      <div class="ann-dock-bar">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <strong style="font-size:12.5px;">已划线批注 ${state.annotations.length} 处${state.annAttachedToChat ? ' · 已挂到左侧输入框' : ''}</strong>
+          <button class="btn is-ghost" style="height:24px;padding:0 6px;font-size:11.5px;" data-act="toggleAnnList">${state.showAnnList ? '收起' : '展开'}</button>
+        </div>
+        <button class="btn is-ghost" style="height:24px;padding:0 6px;font-size:11.5px;" data-act="clearAnnotations">清空</button>
+      </div>
+      ${state.showAnnList ? `<div class="ann-list">${state.annotations.map((a, i) => `<div class="ann-item">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:11px;color:var(--fg-3);margin-bottom:2px;">「${esc(a.quote.slice(0, 64))}${a.quote.length > 64 ? '…' : ''}」</div>
+          <div>${esc(a.comment)}</div>
+        </div>
+        <button class="btn is-ghost" style="height:22px;padding:0 5px;" data-act="delAnnotation" data-idx="${i}">✕</button>
+      </div>`).join('')}</div>` : ''}
+      <textarea class="textarea" rows="2" id="ann-summary-input" data-ann-summary="true" placeholder="可选：针对以上划线再补充一句总要求（不填可直接发送，或先挂到左侧输入框继续聊）…">${esc(state.annSummaryPrompt)}</textarea>
+      <div style="display:flex;justify-content:flex-end;gap:6px;">
+        ${state.canUpdateContext ? `<button class="btn" style="height:28px;" data-act="attachAnnotations" title="不立刻发送，把全部划线作为上下文挂到左侧聊天输入框，等你写完其他话一起发">${state.annAttachedToChat ? '更新左侧附件' : '挂到左侧输入框'}</button>` : ''}
+        <button class="btn is-primary" style="height:28px;" data-act="sendAnnotations">一键发送修改 →</button>
+      </div>
+    </div></div>` : ''}`;
+  }
+
+  function renderPlatformCanvas() {
+    if (!state.article.markdown.trim()) return renderEmptyLauncher();
+    const data = buildPlatformData();
+    if (state.view === 'wechat') {
+      return `<div class="canvas-scroll">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;justify-content:center;">
+          ${Object.entries(WECHAT_THEMES).map(([k, v]) => `<button class="btn ${state.wechatTheme === k ? 'is-primary' : ''}" data-act="setWechatTheme" data-theme="${k}">${esc(v.label)}</button>`).join('')}
+          <button class="btn is-primary" data-act="copyWechat">复制公众号富文本</button>
+        </div>
+        <div class="wechat-frame">${toWechatHtml(data.wechat.markdown, data.wechat.title, state.wechatTheme, data.imgs)}</div>
+      </div>`;
+    }
+    if (state.view === 'xiaohongshu') {
+      const xhs = data.xiaohongshu;
+      return `<div class="canvas-scroll"><div class="canvas-inner">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;justify-content:space-between;">
+          <div style="display:flex;gap:6px;">${Object.entries(CARD_THEMES).map(([k, v]) => `<button class="btn ${state.cardTheme === k ? 'is-primary' : ''}" data-act="setCardTheme" data-theme="${k}">${esc(v.label)}</button>`).join('')}</div>
+          <div style="display:flex;gap:6px;"><button class="btn" data-act="copyXhsCaption">复制文案</button><button class="btn is-primary" data-act="exportXhsCards">导出 ${xhs.cards.length} 张 PNG</button></div>
+        </div>
+        <div class="card-strip">${xhs.cards.map((c) => `<div class="xhs-card theme-${esc(state.cardTheme)}"><div><div style="font:600 10px var(--font-mono);opacity:0.55;">${esc(c.badge)}</div><div style="font-size:${c.type === 'cover' ? '17px' : '14px'};font-weight:700;line-height:1.35;margin-top:8px;">${esc(c.heading)}</div><div style="font-size:11.5px;line-height:1.55;opacity:0.84;margin-top:8px;white-space:pre-wrap;">${esc(c.body)}</div></div><div style="font-size:9.5px;opacity:0.4;">Article Studio</div></div>`).join('')}</div>
+        <div class="x-tweet" style="margin-top:12px;"><div class="x-tweet-body">${esc(xhs.caption)}</div></div>
+      </div></div>`;
+    }
+    if (state.view === 'twitter') {
+      const tw = data.twitter;
+      return `<div class="canvas-scroll"><div class="canvas-inner">
+        <div style="display:flex;justify-content:space-between;margin-bottom:14px;gap:8px;">
+          <div style="display:flex;gap:6px;">
+            <button class="btn ${state.twitterMode === 'thread' ? 'is-primary' : ''}" data-act="setTwitterMode" data-mode="thread">Thread 串推</button>
+            <button class="btn ${state.twitterMode === 'article' ? 'is-primary' : ''}" data-act="setTwitterMode" data-mode="article">X Article</button>
+          </div>
+          <button class="btn is-primary" data-act="copyTwitter">${state.twitterMode === 'thread' ? '复制整串 Thread' : '复制 X 长文'}</button>
+        </div>
+        ${state.twitterMode === 'thread'
+          ? `<div class="x-stream">${tw.thread.map((t, i) => `<div class="x-tweet"><div class="x-tweet-head"><span>${i + 1} / ${tw.thread.length}</span><button class="btn is-ghost" style="height:22px;padding:0 6px;" data-act="copySingleTweet" data-idx="${i}">复制</button></div><div class="x-tweet-body">${esc(t.text)}</div></div>`).join('')}</div>`
+          : `<div class="x-tweet"><div style="font-size:16px;font-weight:700;margin-bottom:10px;">${esc(tw.articleTitle)}</div><div class="x-tweet-body">${esc(tw.articleMarkdown)}</div></div>`}
+      </div></div>`;
+    }
+    const dy = data.douyin;
+    return `<div class="canvas-scroll"><div class="canvas-inner">
+      <div style="display:flex;justify-content:space-between;margin-bottom:14px;gap:8px;">
+        <div style="display:flex;gap:6px;">
+          <button class="btn ${state.douyinMode === 'cards' ? 'is-primary' : ''}" data-act="setDouyinMode" data-mode="cards">图文卡片</button>
+          <button class="btn ${state.douyinMode === 'spoken' ? 'is-primary' : ''}" data-act="setDouyinMode" data-mode="spoken">口播提词</button>
+        </div>
+        ${state.douyinMode === 'cards'
+          ? `<button class="btn is-primary" data-act="exportDouyinCards">导出 PNG 卡片</button>`
+          : `<button class="btn is-primary" data-act="copyDouyinSpoken">复制口播稿</button>`}
+      </div>
+      ${state.douyinMode === 'cards'
+        ? `<div class="card-strip">${dy.cards.map((c) => `<div class="xhs-card theme-${esc(state.cardTheme)}"><div><div style="font:600 10px var(--font-mono);opacity:0.55;">${esc(c.badge)}</div><div style="font-size:16px;font-weight:700;line-height:1.35;margin-top:8px;">${esc(c.heading)}</div><div style="font-size:11.5px;line-height:1.55;opacity:0.84;margin-top:8px;white-space:pre-wrap;">${esc(c.body)}</div></div><div style="font-size:9.5px;opacity:0.4;">DOUYIN</div></div>`).join('')}</div>`
+        : `<div class="x-stream">${dy.spoken.map((s) => `<div class="x-tweet"><div class="x-tweet-head"><span>${esc(s.tag)}</span></div><div class="x-tweet-body">${esc(s.text)}</div></div>`).join('')}</div>`}
+    </div></div>`;
+  }
+
+  function renderOverlays() {
+    if (state.showHistory) {
+      return `<div class="mask is-drawer" data-act="closeOverlay"><div class="drawer" data-stop="true">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border);font-weight:600;">
+          <span>本地作品 (${state.articles.length})</span>
+          <div style="display:flex;gap:6px;"><button class="btn is-primary" style="height:26px;" data-act="newArticle">+ 新稿</button><button class="icon-btn" data-act="closeOverlay">✕</button></div>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:2px;">
+          ${state.articles.length ? state.articles.map((a) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:7px;cursor:pointer;background:${a.id === state.article.id ? 'var(--surface-subtle)' : 'transparent'};" data-act="loadArticle" data-id="${esc(a.id)}">
+            <div style="min-width:0;flex:1;"><div style="font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(a.title)}</div><div style="font:11px var(--font-mono);color:var(--fg-3);margin-top:2px;">v${a.versionCount || 1} · ${a.wordCount} 字 · ${a.imageCount} 图</div></div>
+            <button class="btn is-ghost" style="height:22px;padding:0 5px;" data-act="deleteArticle" data-id="${esc(a.id)}">✕</button>
+          </div>`).join('') : '<div style="padding:24px;text-align:center;color:var(--fg-3);font-size:12px;">暂无本地作品</div>'}
+        </div>
+      </div></div>`;
+    }
+
+    if (state.popover === 'scene-seo') {
+      return `<div class="mask" data-act="closeOverlay"><div class="popover" data-stop="true">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>读当前项目写 SEO / 产品文</strong><button class="icon-btn" data-act="closeOverlay">✕</button></div>
+        <textarea class="textarea" id="pop-seo-note" rows="3" placeholder="可选：指定目标关键词、面向受众或文章角度（留空则自动读当前项目源码与 README 起稿）…"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:6px;"><button class="btn" data-act="closeOverlay">取消</button><button class="btn is-primary" data-act="submitSceneSeo">发给左边主对话开写 →</button></div>
+      </div></div>`;
+    }
+
+    if (state.popover === 'scene-idea') {
+      return `<div class="mask" data-act="closeOverlay"><div class="popover" data-stop="true">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>从一句想法 / 选题开写</strong><button class="icon-btn" data-act="closeOverlay">✕</button></div>
+        <textarea class="textarea" id="pop-idea-text" rows="4" placeholder="丢一段随想、一个选题，甚至几句吐槽…"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:6px;"><button class="btn" data-act="closeOverlay">取消</button><button class="btn is-primary" data-act="submitSceneIdea">发给左边主对话开写 →</button></div>
+      </div></div>`;
+    }
+
+    if (state.popover === 'scene-local') {
+      return `<div class="mask" data-act="closeOverlay"><div class="popover" data-stop="true">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>打开本地文件或指定目录</strong><button class="icon-btn" data-act="closeOverlay">✕</button></div>
+        <button class="btn is-primary" style="height:36px;width:100%;" data-act="pickLocalMarkdown">选择电脑上的 .md 文章直接进画布</button>
+        <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;font-weight:600;">或者指定一个其他项目/本地文件夹让左边读取写稿：</div>
+          <select class="select" id="pop-proj-select">
+            <option value="">选择一个 Antigravity 项目…</option>
+            ${state.projects.map((p) => `<option value="${esc(p.folderPath)}">${esc(p.name)}</option>`).join('')}
+          </select>
+          <div style="display:flex;gap:6px;">
+            <button class="btn" style="flex:1;" data-act="pickFolderForChat">从电脑选文件夹…</button>
+            <button class="btn is-primary" style="flex:1;" data-act="submitSceneProject">读取所选项目开写 →</button>
+          </div>
+        </div>
+      </div></div>`;
+    }
+
+    if (state.popover === 'images') {
+      const visibleSkills = state.skillScope === 'all' ? state.skills : state.skills.filter((s) => s.role === 'image' || s.role === 'both');
+      return `<div class="mask" data-act="closeOverlay"><div class="popover" data-stop="true">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>文章配图（完全自由）</strong><button class="icon-btn" data-act="closeOverlay">✕</button></div>
+        <div style="display:flex;gap:6px;">
+          <label class="btn" style="flex:1;cursor:pointer;"><input type="file" accept="image/*" multiple style="display:none;" data-act="uploadFiles" />${ICONS.image}<span>选本地图片</span></label>
+          ${(state.article.images || []).length ? `<button class="btn" data-act="clearAllImages">清空图片（纯文字）</button>` : ''}
+        </div>
+        <div style="border-top:1px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;font-weight:600;">用本机 Skill 让左边生成配图</span>
+            <div style="display:flex;gap:4px;">
+              <button class="btn ${state.skillScope === 'image' ? 'is-primary' : 'is-ghost'}" style="height:22px;font-size:11px;padding:0 7px;" data-act="setSkillScope" data-scope="image">配图类</button>
+              <button class="btn ${state.skillScope === 'all' ? 'is-primary' : 'is-ghost'}" style="height:22px;font-size:11px;padding:0 7px;" data-act="setSkillScope" data-scope="all">全部 (${state.skills.length})</button>
+            </div>
+          </div>
+          <div style="max-height:150px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;">
+            ${visibleSkills.map((s) => `<div class="skill-row ${s.id === state.selectedImageSkillId ? 'is-on' : ''}" data-act="pickImageSkill" data-id="${esc(s.id)}">
+              <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;"><span>${esc(s.name)}</span><span style="font-size:10px;color:var(--fg-3);">${esc(s.source)}</span></div>
+              ${s.description ? `<div style="font-size:11px;color:var(--fg-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.description)}</div>` : ''}
+            </div>`).join('')}
+          </div>
+          <input class="input" id="pop-img-note" placeholder="可选：补充画面风格或数量（留空则自动配封面+插图）…" />
+          <button class="btn is-primary" style="height:34px;width:100%;" data-act="submitImageSkill">发给左边主对话生图并回填画布 →</button>
+        </div>
+      </div></div>`;
+    }
+
+    if (state.popover === 'write-project') {
+      return `<div class="mask" data-act="closeOverlay"><div class="popover" data-stop="true">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>写入当前项目 / 保存为 Markdown</strong><button class="icon-btn" data-act="closeOverlay">✕</button></div>
+        <div style="font-size:12px;color:var(--fg-2);line-height:1.55;">适合 SEO 博客与产品文档：直接让左边主对话按项目目录结构写入文件（自动补齐 frontmatter），或直接另存到本地磁盘。</div>
+        <input class="input" id="pop-write-path" placeholder="可选：目标相对路径（如 content/blog/post.md，留空自动判断）" />
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button class="btn" style="flex:1;height:34px;" data-act="saveToDiskDirect">另存到本地…</button>
+          <button class="btn is-primary" style="flex:1;height:34px;" data-act="submitWriteProject">让左边写入当前项目 →</button>
+        </div>
+      </div></div>`;
+    }
+
+    if (state.popover === 'guide') {
+      return `<div class="mask" data-act="closeOverlay"><div class="popover" data-stop="true">
+        <div style="display:flex;justify-content:space-between;align-items:center;"><strong>左聊右画布 · 三步完成创作</strong><button class="icon-btn" data-act="closeOverlay">✕</button></div>
+        <ol class="guide-steps">
+          <li><span class="guide-num">1</span><div><b style="font-size:12.5px;">左边主对话写稿（自动继承模型与代码）</b><p style="margin:3px 0 0;font-size:11.5px;color:var(--fg-2);">点右侧场景卡或直接在左侧对话里写文章，写完自动铺满右边画布。</p></div></li>
+          <li><span class="guide-num">2</span><div><b style="font-size:12.5px;">右边划线批注，批完一键发回修改</b><p style="margin:3px 0 0;font-size:11.5px;color:var(--fg-2);">拖选任意文字写批注，攒齐所有意见后点「发回对话统一修改」，自动保留 v1/v2 历史版本。</p></div></li>
+          <li><span class="guide-num">3</span><div><b style="font-size:12.5px;">配图、切四平台导出或写入当前项目</b><p style="margin:3px 0 0;font-size:11.5px;color:var(--fg-2);">自由选本机配图 Skill 或本地传图；一键复制公众号富文本、导出小红书/抖音 PNG、或直接写入项目。</p></div></li>
+        </ol>
+        <div style="display:flex;justify-content:space-between;margin-top:4px;">
+          <button class="btn is-ghost" data-act="reopenOnboarding">重新查看引导页</button>
+          <button class="btn is-primary" data-act="closeOverlay">知道了</button>
+        </div>
+      </div></div>`;
+    }
+    return '';
+  }
+
+  function render() {
+    const root = document.getElementById('app');
+    if (state.showOnboarding) { root.innerHTML = renderOnboarding(); return; }
+
+    const hasDoc = Boolean(state.article.markdown.trim());
+    const versions = state.article.versions || [];
+    const tabs = [{ id: 'review', label: '审稿' }, { id: 'wechat', label: '公众号' }, { id: 'xiaohongshu', label: '小红书' }, { id: 'twitter', label: 'Twitter' }, { id: 'douyin', label: '抖音' }];
+    const imgCount = (state.article.images || []).length;
+
+    const bubbleHtml = state.selectionBubble
+      ? `<div class="ann-bubble" style="left:${state.selectionBubble.x}px;top:${state.selectionBubble.y}px;" data-stop="true">
+          <div class="ann-quote-preview">「${esc(state.selectionBubble.quote)}」</div>
+          <div style="display:flex;gap:6px;">
+            <input class="input" id="ann-input" placeholder="写下修改意见，回车添加…" style="height:30px;padding:0 8px;font-size:12px;" />
+            <button class="btn is-primary" style="height:30px;" data-act="confirmAnnotation">添加</button>
+          </div>
+        </div>`
+      : '';
+
+    root.innerHTML = `
+      <header class="topbar">
+        <div class="top-left">
+          <div class="brand"><span class="brand-mark">${ICONS.pen}</span><span>Article Studio</span></div>
+          ${versions.length > 1 ? `<select class="ver-select" data-act="switchVersion" title="切换历史版本">${versions.map((v, i) => `<option value="${i}" ${v.markdown === state.article.markdown ? 'selected' : ''}>v${v.v}${v.note ? ' · ' + esc(v.note.slice(0, 8)) : ''}</option>`).join('')}</select>` : ''}
+        </div>
+        <div class="top-right">
+          ${hasDoc ? (state.article.translations && state.article.translations.en
+            ? `<div style="display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;height:26px;">
+                <button class="btn ${state.activeLang === 'default' ? 'is-primary' : 'is-ghost'}" style="height:24px;border:none;border-radius:0;padding:0 8px;font-size:11px;" data-act="switchLang" data-lang="default">中</button>
+                <button class="btn ${state.activeLang === 'en' ? 'is-primary' : 'is-ghost'}" style="height:24px;border:none;border-radius:0;padding:0 8px;font-size:11px;" data-act="switchLang" data-lang="en">EN</button>
+              </div>`
+            : `<button class="btn" style="height:26px;padding:0 8px;font-size:11.5px;" data-act="translateToEn" title="一键翻译为地道英文版（不覆盖中文原稿）">译 EN</button>`) : ''}
+          ${hasDoc ? `<button class="btn" style="height:26px;padding:0 8px;font-size:11.5px;" data-act="openPopover" data-pop="images">${ICONS.image}<span>配图${imgCount ? ` (${imgCount})` : ''}</span></button>` : ''}
+          ${hasDoc ? `<button class="btn is-primary" style="height:26px;padding:0 8px;font-size:11.5px;" data-act="openPopover" data-pop="write-project">${ICONS.save}<span>写入项目</span></button>` : ''}
+          <button class="icon-btn" data-act="toggleHistory" title="本地作品">${ICONS.history}</button>
+          <button class="icon-btn" data-act="openPopover" data-pop="guide" title="使用指南">${ICONS.help}</button>
+          <button class="icon-btn" data-act="toggleTheme" title="切换浅色 / 深色">${state.theme === 'dark' ? ICONS.sun : ICONS.moon}</button>
+        </div>
+      </header>
+      <nav class="tabbar">
+        <div class="tabs">${tabs.map((t) => `<button class="tab-btn ${state.view === t.id ? 'is-active' : ''}" data-act="setView" data-view="${t.id}">${t.label}</button>`).join('')}</div>
+        ${hasDoc ? `<button class="btn is-ghost" style="height:26px;font-size:11.5px;" data-act="newArticle">+ 新稿</button>` : ''}
+      </nav>
+      <main class="workspace">${state.view === 'review' ? renderReviewCanvas() : renderPlatformCanvas()}</main>
+      ${bubbleHtml}
+      ${renderOverlays()}
+      ${state.toast ? `<div class="toast ${state.toast.tone === 'err' ? 'is-err' : ''}">${esc(state.toast.msg)}</div>` : ''}
+    `;
+
+    if (state.selectionBubble) { const inp = document.getElementById('ann-input'); if (inp) inp.focus(); }
+  }
+
+  function addAnnotationFromBubble() {
+    const inp = document.getElementById('ann-input');
+    const comment = inp ? inp.value.trim() : '';
+    if (!comment || !state.selectionBubble) return;
+    state.annotations.push({ id: 'ann_' + Date.now(), quote: state.selectionBubble.quote, comment });
+    state.selectionBubble = null;
+    window.getSelection && window.getSelection().removeAllRanges();
+    render();
+  }
+
+  const rootEl = document.getElementById('app');
+
+  rootEl.addEventListener('mouseup', (e) => {
+    if (state.view !== 'review' || state.docMode !== 'annotate') return;
+    if (e.target.closest && e.target.closest('.ann-bubble')) return;
+    const reader = document.getElementById('doc-reader');
+    if (!reader || !reader.contains(e.target)) {
+      if (state.selectionBubble) { state.selectionBubble = null; render(); }
+      return;
+    }
+    const sel = window.getSelection && window.getSelection();
+    const quote = sel ? sel.toString().trim() : '';
+    if (quote.length < 2) { if (state.selectionBubble) { state.selectionBubble = null; render(); } return; }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    state.selectionBubble = {
+      quote: quote.slice(0, 260),
+      x: Math.max(12, Math.min(window.innerWidth - 332, rect.left)),
+      y: Math.max(12, Math.min(window.innerHeight - 110, rect.bottom + 8))
+    };
+    render();
+  });
+
+  rootEl.addEventListener('keydown', (e) => {
+    if (e.target && e.target.id === 'ann-input') {
+      if (e.key === 'Enter') { e.preventDefault(); addAnnotationFromBubble(); }
+      if (e.key === 'Escape') { state.selectionBubble = null; render(); }
+    }
+  });
+
+  let saveDebounce = null;
+  rootEl.addEventListener('input', (e) => {
+    if (e.target.getAttribute && e.target.getAttribute('data-ann-summary')) {
+      state.annSummaryPrompt = e.target.value;
+      return;
+    }
+    const bind = e.target.getAttribute && e.target.getAttribute('data-bind');
+    if (bind === 'title' || bind === 'markdown') {
+      setActiveDocField(bind, e.target.value);
+      clearTimeout(saveDebounce);
+      saveDebounce = setTimeout(() => { void callServer('saveArticle', { article: state.article }); }, 800);
+    }
+  });
+
+  rootEl.addEventListener('change', (e) => {
+    const act = e.target.getAttribute && e.target.getAttribute('data-act');
+    if (act === 'switchVersion') {
+      const v = (state.article.versions || [])[Number(e.target.value)];
+      if (v) { state.article.title = v.title; state.article.markdown = v.markdown; state.annotations = []; showToast(`已切换到 v${v.v}`); }
+      return;
+    }
+    if (act === 'uploadFiles') {
+      Array.from(e.target.files || []).filter((f) => /^image\//.test(f.type)).forEach((file) => {
+        const r = new FileReader();
+        r.onload = () => {
+          state.article.images = [...(state.article.images || []), { id: 'loc_' + Date.now(), label: file.name, dataUrl: String(r.result || '') }];
+          state.popover = '';
+          void callServer('saveArticle', { article: state.article });
+          showToast('已添加本地配图');
+        };
+        r.readAsDataURL(file);
+      });
+    }
+  });
+
+  rootEl.addEventListener('click', async (e) => {
+    const el = e.target.closest && e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.getAttribute('data-act');
+
+    if (act === 'closeOverlay') {
+      if (el.classList.contains('mask') && e.target !== el) return;
+      state.popover = ''; state.showHistory = false; return render();
+    }
+    if (act === 'completeOnboarding') { state.showOnboarding = false; void callServer('setDefaults', { onboardingCompleted: true }); return render(); }
+    if (act === 'reopenOnboarding') { state.popover = ''; state.showOnboarding = true; return render(); }
+    if (act === 'toggleTheme') { state.manualTheme = true; state.theme = state.theme === 'dark' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', state.theme); return render(); }
+    if (act === 'toggleHistory') { state.showHistory = !state.showHistory; state.popover = ''; return render(); }
+    if (act === 'openPopover') { state.popover = el.getAttribute('data-pop') || ''; state.showHistory = false; return render(); }
+    if (act === 'setView') { state.view = el.getAttribute('data-view') || 'review'; state.selectionBubble = null; return render(); }
+    if (act === 'toggleDocMode') { state.docMode = state.docMode === 'annotate' ? 'raw' : 'annotate'; state.selectionBubble = null; return render(); }
+    if (act === 'toggleAnnList') { state.showAnnList = !state.showAnnList; return render(); }
+    if (act === 'confirmAnnotation') return addAnnotationFromBubble();
+    if (act === 'delAnnotation') { state.annotations.splice(Number(el.getAttribute('data-idx')), 1); state.annAttachedToChat = false; return render(); }
+    if (act === 'clearAnnotations') {
+      state.annotations = []; state.annSummaryPrompt = ''; state.annAttachedToChat = false;
+      if (state.canUpdateContext) void postRpc('ui/update-model-context', { content: [] }).catch(() => {});
+      return render();
+    }
+    if (act === 'removeImage') { state.article.images.splice(Number(el.getAttribute('data-idx')), 1); void callServer('saveArticle', { article: state.article }); return render(); }
+    if (act === 'clearAllImages') { state.article.images = []; state.popover = ''; void callServer('saveArticle', { article: state.article }); showToast('已切为纯文字模式'); return; }
+    if (act === 'setSkillScope') { state.skillScope = el.getAttribute('data-scope') || 'image'; return render(); }
+    if (act === 'pickImageSkill') { state.selectedImageSkillId = el.getAttribute('data-id') || ''; void callServer('setDefaults', { defaultImageSkillId: state.selectedImageSkillId }); return render(); }
+
+    /* 4 个场景启动动作（发给左侧主对话） */
+    if (act === 'submitSceneSeo') {
+      const note = (document.getElementById('pop-seo-note') && document.getElementById('pop-seo-note').value.trim()) || '';
+      const msg = [
+        '[Article Studio · 读当前项目写 SEO / 产品文]',
+        '请先读取当前工作区项目的真实代码、路由、配置与 README 文档，基于真实产品能力写一篇高质量、自然无 AI 腔的 SEO / 产品介绍文章（绝不编造不存在的功能）。',
+        note ? `补充要求：${note}` : '',
+        '写完后请务必调用 MCP 工具 `open_article_studio`，传入 `title`、`markdown` 和 `note: "初稿"`，直接同步到右侧画布供我划线批注。'
+      ].filter(Boolean).join('\n\n');
+      if (await sendToConversation(msg)) { state.popover = ''; showToast('已发送给左侧主对话，成稿后自动铺满画布'); }
+      return;
+    }
+    if (act === 'triggerChatSummary') {
+      const msg = [
+        '[Article Studio · 将本段对话整理成文章]',
+        '请把我们刚才在当前对话中讨论的核心结论、踩坑复盘与关键细节，整理成一篇结构清晰、口语自然、可直接发布的长文。',
+        '整理完后请务必调用 MCP 工具 `open_article_studio`，传入 `title`、`markdown` 和 `note: "对话整理初稿"`，同步到右侧画布。'
+      ].join('\n\n');
+      if (await sendToConversation(msg)) showToast('已让左侧主对话整理成文');
+      return;
+    }
+    if (act === 'submitSceneIdea') {
+      const idea = (document.getElementById('pop-idea-text') && document.getElementById('pop-idea-text').value.trim()) || '';
+      if (!idea) { showToast('先写一句想法或选题吧', 'err'); return; }
+      const msg = [
+        '[Article Studio · 从想法起稿]',
+        `选题 / 想法：\n${idea}`,
+        '请直接写出完整 Markdown 成稿（自然真诚、少废话），写完后务必调用 MCP 工具 `open_article_studio`，传入 `title`、`markdown` 和 `note: "初稿"` 推送到右侧画布。'
+      ].join('\n\n');
+      if (await sendToConversation(msg)) { state.popover = ''; showToast('已发给左侧主对话起稿'); }
+      return;
+    }
+    if (act === 'pickLocalMarkdown') {
+      const res = await callServer('pickLocalMarkdown', {});
+      if (res && res.ok && res.article) {
+        state.article = Object.assign({ images: [], versions: [] }, res.article);
+        state.articles = res.articles || state.articles;
+        state.annotations = []; state.popover = ''; state.view = 'review';
+        showToast('已载入本地文章，可开始划线批注与四平台排版');
+      } else if (res && !res.cancelled) {
+        showToast((res && res.error) || '请先在 Plugins 重连一次 article-studio', 'err');
+      }
+      return;
+    }
+    if (act === 'pickFolderForChat') {
+      const res = await callServer('pickLocalFolder', {});
+      if (res && res.ok && res.folderPath) {
+        const msg = [
+          '[Article Studio · 读取指定本地文件夹写稿]',
+          `请读取本地目录 \`${res.folderPath}\` 里的代码或文档资料，帮我写一篇清晰准确的介绍/SEO 文章。`,
+          '写完后请务必调用 MCP 工具 `open_article_studio`，传入 `title`、`markdown`、`projectPath` 和 `note: "初稿"` 同步到右侧画布。'
+        ].join('\n\n');
+        if (await sendToConversation(msg)) { state.popover = ''; showToast(`已让左侧读取 ${res.name} 开写`); }
+      } else if (res && !res.cancelled) {
+        showToast((res && res.error) || '请先在 Plugins 重连一次 article-studio', 'err');
+      }
+      return;
+    }
+    if (act === 'submitSceneProject') {
+      const p = (document.getElementById('pop-proj-select') && document.getElementById('pop-proj-select').value) || '';
+      if (!p) { showToast('先选一个项目', 'err'); return; }
+      const msg = [
+        '[Article Studio · 读取指定项目写稿]',
+        `请读取项目目录 \`${p}\` 里的真实代码与文档，写一篇高质量 SEO / 产品介绍文章。`,
+        '写完后请务必调用 MCP 工具 `open_article_studio`，传入 `title`、`markdown`、`projectPath` 和 `note: "初稿"` 同步到右侧画布。'
+      ].join('\n\n');
+      if (await sendToConversation(msg)) { state.popover = ''; showToast('已发给左侧主对话读取项目开写'); }
+      return;
+    }
+
+    if (act === 'switchLang') {
+      state.activeLang = el.getAttribute('data-lang') || 'default';
+      state.annotations = [];
+      state.selectionBubble = null;
+      return render();
+    }
+    if (act === 'translateToEn') {
+      const msg = [
+        '[Article Studio · 一键翻译为地道英文版]',
+        `请将文章《${state.article.title || '未命名文章'}》翻译/意译为母语级自然流畅的英文版（保持观点锋利度、结构清晰、无中式机翻腔，适合发 X / Twitter 或海外英文博客；若当前对话尚未读过最新全文，先调用 \`get_current_article\` 读取）。`,
+        '翻译完成后请务必调用 MCP 工具 `open_article_studio`，传入英文 `title`、完整英文 `markdown`、`lang: "en"` 与 `note: "英文版"`，同步到右侧画布开启 中/EN 一键切换。'
+      ].join('\n\n');
+      if (await sendToConversation(msg)) showToast('已发送给左侧主对话翻译英文版，完成后自动开启 中/EN 切换');
+      return;
+    }
+    /* 构造仅包含「划线原文 + 批注 + 可选总说明」的精简修改指令（不重复发送整篇全文刷屏） */
+    function buildAnnotationsMessage() {
+      const cur = getActiveDoc();
+      const list = state.annotations.map((a, i) => `${i + 1}. 「${a.quote}」\n   → ${a.comment}`).join('\n');
+      const summary = state.annSummaryPrompt.trim();
+      const isEn = state.activeLang === 'en';
+      return [
+        `[Article Studio · 划线批注修改（${state.annotations.length} 处${isEn ? ' · 英文版' : ''}）]`,
+        `文章：《${cur.title || '未命名文章'}》`,
+        `划线与批改意见：\n${list}`,
+        summary ? `整体补充说明：\n${summary}` : '',
+        `请仅针对上述划线批注和补充说明修改文章（若当前对话尚未读过最新全文，可先调用 \`get_current_article\` 读取），改完后务必调用 \`open_article_studio\` 将更新后的 \`title\` 和完整 \`markdown\`${isEn ? ' 及 `lang: "en"`' : ''} 推回右侧画布。`
+      ].filter(Boolean).join('\n\n');
+    }
+
+    if (act === 'attachAnnotations') {
+      if (!state.annotations.length || !state.canUpdateContext) return;
+      try {
+        await postRpc('ui/update-model-context', {
+          content: [{
+            type: 'text',
+            text: buildAnnotationsMessage(),
+            _meta: { 'com.google.antigravity/ui': { label: `Article Studio · ${state.annotations.length} 处划线批注` } }
+          }]
+        });
+        state.annAttachedToChat = true;
+        showToast('已挂到左侧聊天输入框，写完你的总提示词后一起发送即可');
+        render();
+      } catch (err) {
+        showToast((err && err.message) || '挂载失败', 'err');
+      }
+      return;
+    }
+
+    if (act === 'sendAnnotations') {
+      if (!state.annotations.length) return;
+      const msg = buildAnnotationsMessage();
+      if (await sendToConversation(msg)) {
+        state.annSummaryPrompt = '';
+        state.annAttachedToChat = false;
+        if (state.canUpdateContext) void postRpc('ui/update-model-context', { content: [] }).catch(() => {});
+        showToast('已发送划线批注到左侧对话，改完后自动刷新画布');
+        render();
+      }
+      return;
+    }
+
+    /* 调用本机配图 Skill（发给左侧主对话执行并回传图片路径） */
+    if (act === 'submitImageSkill') {
+      if (!state.selectedImageSkillId) { showToast('先点选一个本机 Skill', 'err'); return; }
+      const note = (document.getElementById('pop-img-note') && document.getElementById('pop-img-note').value.trim()) || '';
+      const msg = [
+        `[Article Studio · 使用本机 Skill \`${state.selectedImageSkillId}\` 为文章配图]`,
+        `文章标题：${state.article.title || '未命名文章'}`,
+        `正文摘录：\n${state.article.markdown.slice(0, 1200)}`,
+        note ? `配图要求：${note}` : '请为这篇文章生成 1 张封面图和 1~2 张贴合内容的正文配图。',
+        `请严格按照本机 Skill \`${state.selectedImageSkillId}\` 生成图片并保存到本地，完成后务必调用 MCP 工具 \`open_article_studio\`，把生成的本地图片绝对路径数组通过 \`images\` 参数传回右侧画布。`
+      ].join('\n\n');
+      if (await sendToConversation(msg)) { state.popover = ''; showToast(`已让左侧调用 ${state.selectedImageSkillId} 生成配图`); }
+      return;
+    }
+
+    /* 写入当前项目 / 另存到本地 */
+    if (act === 'submitWriteProject') {
+      const cur = getActiveDoc();
+      const rel = (document.getElementById('pop-write-path') && document.getElementById('pop-write-path').value.trim()) || '';
+      const msg = [
+        `[Article Studio · 将定稿写入当前项目${state.activeLang === 'en' ? '（英文版）' : ''}]`,
+        rel ? `请将以下文章写入当前项目的 \`${rel}\`（如项目是博客/文档站，请按项目现有规范补齐 frontmatter SEO 元信息）。` : '请检查当前项目的博客/文档目录结构，将以下定稿 Markdown 写入合适路径（如项目使用 frontmatter，请按现有规范补齐 SEO 信息）并告诉我保存后的文件路径。',
+        `# ${cur.title || '未命名文章'}\n\n${cur.markdown}`
+      ].join('\n\n');
+      if (await sendToConversation(msg)) { state.popover = ''; showToast('已通知左侧主对话写入当前项目'); }
+      return;
+    }
+    if (act === 'saveToDiskDirect') {
+      const cur = getActiveDoc();
+      const res = await callServer('saveToDisk', { title: cur.title, markdown: cur.markdown });
+      if (res && res.ok) { state.popover = ''; showToast('已保存到 ' + res.filePath); }
+      else if (res && !res.cancelled) showToast((res && res.error) || '保存失败', 'err');
+      return;
+    }
+
+    /* 本地作品抽屉 */
+    if (act === 'newArticle') {
+      state.article = { id: '', title: '', projectPath: '', markdown: '', images: [], versions: [] };
+      state.annotations = []; state.showHistory = false; state.view = 'review';
+      return render();
+    }
+    if (act === 'loadArticle') {
+      const res = await callServer('loadArticle', { id: el.getAttribute('data-id') });
+      if (res && res.ok && res.article) {
+        state.article = Object.assign({ images: [], versions: [] }, res.article);
+        state.annotations = []; state.showHistory = false; state.view = 'review';
+        render();
+      }
+      return;
+    }
+    if (act === 'deleteArticle') {
+      e.stopPropagation();
+      const res = await callServer('deleteArticle', { id: el.getAttribute('data-id') });
+      if (res && res.ok) { state.articles = res.articles || []; render(); }
+      return;
+    }
+
+    /* 平台样式与导出 */
+    if (act === 'setWechatTheme') { state.wechatTheme = el.getAttribute('data-theme') || 'minimal'; return render(); }
+    if (act === 'setCardTheme') { state.cardTheme = el.getAttribute('data-theme') || 'editorial'; return render(); }
+    if (act === 'setTwitterMode') { state.twitterMode = el.getAttribute('data-mode') || 'thread'; return render(); }
+    if (act === 'setDouyinMode') { state.douyinMode = el.getAttribute('data-mode') || 'cards'; return render(); }
+
+    const data = buildPlatformData();
+    if (act === 'copyWechat') return copyRich(toWechatHtml(data.wechat.markdown, data.wechat.title, state.wechatTheme, data.imgs), data.wechat.markdown);
+    if (act === 'exportXhsCards') return exportCardsPng(data.xiaohongshu.cards, 'xiaohongshu');
+    if (act === 'copyXhsCaption') return copyText(data.xiaohongshu.caption, '已复制小红书文案');
+    if (act === 'copySingleTweet') return copyText((data.twitter.thread[Number(el.getAttribute('data-idx'))] || {}).text || '', '已复制该条推文');
+    if (act === 'copyTwitter') {
+      const txt = state.twitterMode === 'thread'
+        ? data.twitter.thread.map((t, i) => `${i + 1}/${data.twitter.thread.length}\n${t.text}`).join('\n\n---\n\n')
+        : `# ${data.twitter.articleTitle}\n\n${data.twitter.articleMarkdown}`;
+      return copyText(txt, state.twitterMode === 'thread' ? '已复制整串 Thread' : '已复制 X 长文');
+    }
+    if (act === 'exportDouyinCards') return exportCardsPng(data.douyin.cards, 'douyin');
+    if (act === 'copyDouyinSpoken') return copyText(data.douyin.spoken.map((s) => `【${s.tag}】\n${s.text}`).join('\n\n'), '已复制抖音口播稿');
+  });
+
+  (async () => {
+    render();
+    try {
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '2.0.0' }, appCapabilities: {} });
+      connected = true;
+      state.canMessageHost = Boolean(initRes && initRes.hostCapabilities && initRes.hostCapabilities.message);
+      state.canUpdateContext = Boolean(initRes && initRes.hostCapabilities && initRes.hostCapabilities.updateModelContext);
+      if (initRes && initRes.hostContext) applyHostContext(initRes.hostContext);
+      postNotification('ui/notifications/initialized', {});
+      const bootRes = await callServer('bootstrap', { force: false });
+      if (bootRes && bootRes.ok) hydrateBootstrap(bootRes);
+    } catch { render(); }
+  })();
+})();
+</script>
+</body>
+</html>

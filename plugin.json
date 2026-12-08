@@ -1,0 +1,31 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "article-studio",
+  "displayName": "Article Studio",
+  "version": "2.0.0",
+  "description": "左聊右画布写作工作台：零配置复用当前对话模型与项目代码写稿，右侧画布专注划线批注（攒齐统一修改或挂到左侧输入框）、历史版本回退、自由挂载本机配图 Skill、一键译为地道英文（中/EN 无损切换）、四平台排版导出与一键写入当前项目。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Article Studio 右侧画布",
+    "读一下当前项目代码，帮我写一篇 SEO 介绍文章并推到 Article Studio",
+    "把我们刚才的讨论整理成一篇文章放到 Article Studio 里"
+  ],
+  "author": {
+    "name": "isdou",
+    "url": "https://isdou.com"
+  },
+  "homepage": "https://github.com/isdou/article-studio",
+  "repository": "https://github.com/isdou/article-studio",
+  "license": "MIT",
+  "keywords": [
+    "antigravity",
+    "article-studio",
+    "writing",
+    "wechat",
+    "xiaohongshu",
+    "twitter",
+    "douyin",
+    "seo",
+    "mcp-app"
+  ]
+}
