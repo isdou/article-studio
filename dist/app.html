@@ -221,24 +221,44 @@
     }
     .paper-inner { max-width: 680px; margin: 0 auto; }
 
-    /* Folio 右侧极细段落刻度尺 */
-    .scrubber {
-      position: absolute; top: 18px; right: 6px; bottom: 32px; width: 18px;
-      display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-start;
-      gap: 4px; overflow: hidden; padding: 4px 2px; z-index: 5;
+    /* 右侧 Markdown 标题迷你目录条（按真实 #/##/### 生成，悬停展开目录浮卡） */
+    .md-outline {
+      position: absolute; top: 24px; right: 10px; z-index: 12;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+      padding: 6px 4px 6px 10px;
+    }
+    .md-outline-bars {
+      display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
     }
     .scrub-tick {
-      height: 2px; border-radius: 2px; background: rgba(15, 23, 42, 0.14);
-      border: none; padding: 0; transition: width 0.15s, background 0.15s; flex: 0 0 auto;
+      height: 2.5px; border-radius: 99px; background: rgba(15, 23, 42, 0.18);
+      border: none; padding: 0; transition: width 0.14s, background 0.14s; flex: 0 0 auto;
     }
-    html[data-theme="dark"] .scrub-tick { background: rgba(255, 255, 255, 0.16); }
-    .scrub-tick.is-h { width: 13px; background: rgba(15, 23, 42, 0.30); }
-    html[data-theme="dark"] .scrub-tick.is-h { background: rgba(255, 255, 255, 0.34); }
-    .scrub-tick.is-p { width: 7px; }
-    .scrub-tick.has-ann { background: var(--warn); width: 12px; }
-    .scrub-tick.has-diff { background: var(--ok); width: 12px; }
-    .scrub-tick.is-cur { width: 15px; height: 2.5px; background: var(--blue); }
-    .scrub-tick:hover { background: var(--blue); width: 15px; }
+    html[data-theme="dark"] .scrub-tick { background: rgba(255, 255, 255, 0.22); }
+    .scrub-tick.is-h1, .scrub-tick.is-h2 { width: 15px; }
+    .scrub-tick.is-h3 { width: 10px; }
+    .scrub-tick.is-h4 { width: 7px; }
+    .scrub-tick.is-cur { background: var(--blue); width: 17px; }
+
+    .md-outline-card {
+      position: absolute; top: 0; right: 24px; width: 210px; max-height: 62vh;
+      overflow-y: auto; padding: 8px; border-radius: 12px;
+      background: var(--glass-bg); backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border: 1px solid var(--glass-border); box-shadow: var(--shadow-float);
+      opacity: 0; visibility: hidden; transform: translateX(6px);
+      transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .md-outline:hover .md-outline-card { opacity: 1; visibility: visible; transform: translateX(0); }
+    .md-outline-link {
+      width: 100%; border: none; border-radius: 7px; background: transparent;
+      padding: 5px 8px; text-align: left; font-size: 12px; color: var(--fg-2);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      transition: background 0.12s, color 0.12s;
+    }
+    .md-outline-link:hover { background: var(--tile-bg); color: var(--fg); }
+    .md-outline-link.is-cur { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
 
     /* 纸页右下角静谧字数脚标 */
     .paper-foot {
@@ -1481,14 +1501,17 @@
         </div>`).join('')}</div>`
       : '';
 
-    const scrubber = (!isEmpty && !state.rawMode && blocks.length > 2)
-      ? `<div class="scrubber" id="scrubber">${blocks.slice(0, 60).map((b, idx) => {
-          const text = b.raw || '';
-          const hasAnn = anns.some((a) => text.includes(a.quote.slice(0, 12)));
-          const hasDiff = diffs.some((d) => d.after && text.includes(d.after.slice(0, 12)));
-          const cls = ['scrub-tick', b.type === 'heading' ? 'is-h' : 'is-p', hasAnn ? 'has-ann' : '', hasDiff ? 'has-diff' : '', state.activeBlockIdx === idx ? 'is-cur' : ''].filter(Boolean).join(' ');
-          return `<button class="${cls}" data-act="jumpBlock" data-idx="${idx}" title="${esc((b.text || '').slice(0, 24))}"></button>`;
-        }).join('')}</div>`
+    const headings = blocks.map((b, idx) => ({ ...b, idx })).filter((b) => b.type === 'heading');
+    const curHeadingIdx = (() => {
+      let hit = headings[0]?.idx ?? -1;
+      for (const h of headings) { if (h.idx <= state.activeBlockIdx) hit = h.idx; else break; }
+      return hit;
+    })();
+    const scrubber = (!isEmpty && !state.rawMode && headings.length > 0)
+      ? `<div class="md-outline" id="scrubber">
+          <div class="md-outline-bars">${headings.map((h) => `<button class="scrub-tick is-h${Math.min(h.level, 4)} ${curHeadingIdx === h.idx ? 'is-cur' : ''}" data-act="jumpBlock" data-idx="${h.idx}" aria-label="${esc(h.text)}"></button>`).join('')}</div>
+          <div class="md-outline-card">${headings.map((h) => `<button class="md-outline-link ${curHeadingIdx === h.idx ? 'is-cur' : ''}" style="padding-left:${8 + (Math.max(1, h.level) - 1) * 10}px;" data-act="jumpBlock" data-idx="${h.idx}">${esc(panguText(h.text))}</button>`).join('')}</div>
+        </div>`
       : '';
 
     let bodyHtml = '';
@@ -1619,9 +1642,14 @@
       }
       if (best !== state.activeBlockIdx) {
         state.activeBlockIdx = best;
-        document.querySelectorAll('.scrub-tick').forEach((t) => {
-          t.classList.toggle('is-cur', Number(t.getAttribute('data-idx')) === best);
-        });
+        const ticks = Array.from(document.querySelectorAll('.scrub-tick'));
+        let curH = ticks.length ? Number(ticks[0].getAttribute('data-idx')) : -1;
+        for (const t of ticks) {
+          const idx = Number(t.getAttribute('data-idx'));
+          if (idx <= best) curH = idx; else break;
+        }
+        ticks.forEach((t) => t.classList.toggle('is-cur', Number(t.getAttribute('data-idx')) === curH));
+        document.querySelectorAll('.md-outline-link').forEach((l) => l.classList.toggle('is-cur', Number(l.getAttribute('data-idx')) === curH));
       }
     });
   }
@@ -2197,7 +2225,7 @@
       if (state.overlay === 'aa') { state.overlay = ''; renderOverlay(); }
       const target = document.querySelector(`.doc-block[data-block-idx="${idx}"]`);
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      document.querySelectorAll('.scrub-tick').forEach((t) => t.classList.toggle('is-cur', Number(t.getAttribute('data-idx')) === idx));
+      document.querySelectorAll('.scrub-tick, .md-outline-link').forEach((t) => t.classList.toggle('is-cur', Number(t.getAttribute('data-idx')) === idx));
       return;
     }
 
@@ -2414,7 +2442,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.3.0' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.3.1' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);

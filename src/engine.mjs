@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SERVER_VERSION = '3.3.0';
+export const SERVER_VERSION = '3.3.1';
 
 /**
  * 盘古之白：在中日韩汉字与英文/数字之间自动插入 1 个半角空格
