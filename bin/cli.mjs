@@ -26,6 +26,7 @@ const RUNTIME_FILES = [
   'mcp_config.json',
   'assets/logo.svg',
   'skills/article-studio/SKILL.md',
+  'rules/AGENTS.md',
   'scripts/article-studio-mcp.sh',
   'src/server.mjs',
   'src/engine.mjs',
@@ -45,9 +46,9 @@ const cmd = args.find((a) => !a.startsWith('-')) || 'install';
 function readVersion() {
   try {
     const meta = JSON.parse(readFileSync(join(PKG_ROOT, 'plugin.json'), 'utf8'));
-    return meta.version || '3.6.0';
+    return meta.version || '3.6.1';
   } catch {
-    return '3.6.0';
+    return '3.6.1';
   }
 }
 
