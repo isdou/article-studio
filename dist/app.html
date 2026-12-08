@@ -152,6 +152,49 @@
     .icon-btn:disabled { opacity: 0.38; cursor: not-allowed; }
     .icon-btn.is-active { background: var(--blue-soft); color: var(--blue); }
 
+    /* 显性 Git 式版本胶囊 & 定稿入口 */
+    .ver-pill {
+      height: 26px; padding: 0 8px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--paper-bg); color: var(--fg-2);
+      font: 600 11px var(--font-mono); display: inline-flex; align-items: center; gap: 4px;
+      flex: 0 0 auto; transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .ver-pill:hover, .ver-pill.is-active { background: var(--blue-soft); color: var(--blue); border-color: rgba(47, 139, 255, 0.35); }
+    .ver-pill.is-final { color: var(--ok); border-color: rgba(22, 163, 74, 0.35); background: var(--diff-add-bg); }
+    .ver-final-tag {
+      font: 600 10px var(--font-ui); padding: 1px 5px; border-radius: 4px;
+      background: var(--diff-add-bg); color: var(--diff-add-fg); border: 1px solid rgba(22, 163, 74, 0.3);
+    }
+    .stage-pill {
+      height: 26px; padding: 0 9px; border-radius: 7px;
+      border: 1px solid transparent; background: var(--tile-bg); color: var(--fg);
+      font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;
+      flex: 0 0 auto; transition: background 0.14s, color 0.14s;
+    }
+    .stage-pill:hover:not(:disabled) { background: var(--tile-hover); }
+    .stage-pill.is-active { background: var(--blue); color: var(--blue-fg); }
+    .stage-pill:disabled { opacity: 0.4; cursor: not-allowed; }
+    .lib-group-title {
+      font-size: 10.5px; font-weight: 600; color: var(--fg-3);
+      padding: 8px 6px 4px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .studio-sec {
+      border: 1px solid var(--border); border-radius: 11px; background: var(--paper-bg);
+      padding: 13px 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .studio-sec-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .studio-img-row {
+      display: flex; align-items: center; gap: 10px; padding: 8px;
+      border: 1px solid var(--border); border-radius: 9px; background: var(--tile-bg);
+    }
+    .studio-img-row img { width: 52px; height: 52px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; }
+    .studio-select {
+      height: 26px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: var(--paper-bg); color: var(--fg); font-size: 11.5px; max-width: 150px;
+    }
+
     .btn {
       height: 27px; padding: 0 10px; border-radius: 7px;
       border: 1px solid var(--border); background: var(--paper-bg); color: var(--fg);
@@ -553,7 +596,7 @@
     findQuery: '',
     activeBlockIdx: 0,
 
-    pubChannel: 'wechat',
+    pubChannel: 'studio',
     wechatTheme: 'minimal',
     cardTheme: 'editorial',
     watermark: '',
@@ -562,10 +605,17 @@
     activeLang: 'default',
     dirtyForHost: false,
 
+    sessionId: '',
+    sessions: [],
     articles: [],
     openTabIds: loadOpenTabIds(),
     libQuery: '',
-    article: { id: '', title: '', projectPath: '', markdown: '', images: [], versions: [], translations: {}, channels: {}, lastDiffs: [] },
+    article: {
+      id: '', sessionId: '', sessionTitle: '', title: '', projectPath: '', markdown: '',
+      images: [], versions: [], translations: {}, channels: {}, lastDiffs: [],
+      annotationsByLang: { default: [], en: [] }, annSummaryPrompt: '', readPositions: {},
+      finalizedVersion: null, docTheme: ''
+    },
 
     annotationsByLang: { default: [], en: [] },
     annSummaryPrompt: '',
@@ -577,7 +627,7 @@
 
     selPop: null, // { mode: 'mini'|'fmt'|'annotate'|'replace', quote, prefix, suffix, x, y }
     diffPop: null,
-    overlay: '', // '' | 'aa' | 'library' | 'dispatch' | 'versionPreview' | 'conflictCompare'
+    overlay: '', // '' | 'aa' | 'versions' | 'library' | 'dispatch' | 'versionPreview' | 'conflictCompare'
     previewVersionIdx: -1,
     versionViewMode: 'preview', // 'preview' | 'diff'
     confirmDeleteId: '',
@@ -594,6 +644,8 @@
   let connected = false;
   let toastTimer = null;
   let saveDebounce = null;
+  let annSaveDebounce = null;
+  let scrollSaveDebounce = null;
   let channelSaveDebounce = null;
   let stageSyncDebounce = null;
   let justOpenedSelAt = 0;
@@ -640,15 +692,24 @@
   }
   function syncOpenTabsWithArticles() {
     const validIds = new Set(state.articles.map((a) => a.id));
-    let next = state.openTabIds.filter((id) => validIds.has(id));
+    // 若当前画布已绑定某个 Session 文件夹，优先仅把本 Session 的稿件放进工作区 Tab，避免跨对话串台
+    const scopedPool = state.sessionId
+      ? state.articles.filter((a) => a.sessionId === state.sessionId)
+      : state.articles;
+    const scopedIds = new Set(scopedPool.map((a) => a.id));
+    let next = state.openTabIds.filter((id) => validIds.has(id) && (!state.sessionId || scopedIds.has(id) || id === state.article.id));
     if (state.article.id && validIds.has(state.article.id) && !next.includes(state.article.id)) {
       next = [state.article.id, ...next];
     }
-    if (next.length === 0 && state.articles.length > 0) {
-      next = state.articles.slice(0, Math.min(3, MAX_OPEN_TABS)).map((a) => a.id);
+    if (next.length === 0 && scopedPool.length > 0) {
+      next = scopedPool.slice(0, Math.min(3, MAX_OPEN_TABS)).map((a) => a.id);
     }
     state.openTabIds = next.slice(0, MAX_OPEN_TABS);
     persistOpenTabIds(state.openTabIds);
+  }
+  function getLatestVersionNum(doc = state.article) {
+    const vs = Array.isArray(doc?.versions) ? doc.versions : [];
+    return vs.length ? Number(vs[vs.length - 1]?.v || vs.length) : 1;
   }
 
   function getAnnotations() {
@@ -773,10 +834,75 @@
     }
   }
   function normalizeArticle(doc) {
-    return Object.assign(
-      { id: '', title: '', projectPath: '', markdown: '', images: [], versions: [], translations: {}, channels: {}, lastDiffs: [] },
+    const base = Object.assign(
+      {
+        id: '', sessionId: '', sessionTitle: '', title: '', projectPath: '', markdown: '',
+        images: [], versions: [], translations: {}, channels: {}, lastDiffs: [],
+        annotationsByLang: { default: [], en: [] }, annSummaryPrompt: '', readPositions: {},
+        finalizedVersion: null, docTheme: ''
+      },
       doc || {}
     );
+    if (!base.annotationsByLang || typeof base.annotationsByLang !== 'object') {
+      base.annotationsByLang = { default: [], en: [] };
+    }
+    base.annotationsByLang = {
+      default: Array.isArray(base.annotationsByLang.default) ? base.annotationsByLang.default.map((a) => ({ ...a })) : [],
+      en: Array.isArray(base.annotationsByLang.en) ? base.annotationsByLang.en.map((a) => ({ ...a })) : []
+    };
+    base.readPositions = base.readPositions && typeof base.readPositions === 'object' ? { ...base.readPositions } : {};
+    return base;
+  }
+
+  /* 持久化未发送批注与总要求：切稿、切对话、重开窗口 100% 不丢 */
+  function schedulePersistAnnotations(immediate = false) {
+    clearTimeout(annSaveDebounce);
+    state.article.annotationsByLang = {
+      default: (state.annotationsByLang.default || []).map((a) => ({ ...a })),
+      en: (state.annotationsByLang.en || []).map((a) => ({ ...a }))
+    };
+    state.article.annSummaryPrompt = state.annSummaryPrompt;
+    if (!state.article.id) return;
+    const run = async () => {
+      if (!state.article.id) return;
+      await callServer('saveAnnotations', {
+        articleId: state.article.id,
+        sessionId: state.sessionId,
+        annotationsByLang: state.annotationsByLang,
+        annSummaryPrompt: state.annSummaryPrompt
+      });
+    };
+    if (immediate) void run();
+    else annSaveDebounce = setTimeout(run, 350);
+  }
+
+  /* 按篇 + 语种持久化阅读滚动进度（服务端落盘，重启 iframe 依然精准回位） */
+  function schedulePersistReadPosition(scrollTop) {
+    if (!state.article.id) return;
+    const langKey = state.activeLang === 'en' ? 'en' : 'default';
+    if (!state.article.readPositions) state.article.readPositions = {};
+    state.article.readPositions[langKey] = Math.max(0, Math.round(scrollTop));
+    clearTimeout(scrollSaveDebounce);
+    scrollSaveDebounce = setTimeout(() => {
+      if (!state.article.id) return;
+      void callServer('saveReadPosition', {
+        articleId: state.article.id,
+        sessionId: state.sessionId,
+        lang: langKey,
+        scrollTop: state.article.readPositions[langKey]
+      });
+    }, 500);
+  }
+
+  function restoreArticleReadPosition() {
+    const langKey = state.activeLang === 'en' ? 'en' : 'default';
+    const top = Number(state.article.readPositions?.[langKey] || 0);
+    if (top > 0) {
+      requestAnimationFrame(() => {
+        const scroller = document.getElementById('paper-scroll');
+        if (scroller) scroller.scrollTop = top;
+      });
+    }
   }
 
   /* 严格同步/撤回左侧输入框暂存，杜绝串稿与旧意见残留 */
@@ -856,6 +982,9 @@
   function applyIncomingArticleNow(incoming, data = {}) {
     const prevId = state.article.id;
     state.article = normalizeArticle(incoming);
+    if (data.sessionId) state.sessionId = data.sessionId;
+    else if (state.article.sessionId && !state.sessionId) state.sessionId = state.article.sessionId;
+    if (Array.isArray(data.sessions)) state.sessions = data.sessions;
     pinTabId(state.article.id);
     syncOpenTabsWithArticles();
     state.activeLang = incoming.activeLang === 'en' && incoming.translations?.en ? 'en' : 'default';
@@ -873,12 +1002,13 @@
       let summaryMsg = data.note ? `已更新 · ${data.note}` : '画布已更新';
       if (prevId && prevId === incoming.id) {
         const { appliedCount, remainingFailed } = reconcileAnnotationsAfterPatch(incoming, data);
+        schedulePersistAnnotations(true);
         if (data.isPatch && remainingFailed > 0) {
-          summaryMsg = `已改 ${appliedCount} 处，${remainingFailed} 处未匹配（已标红保留）`;
+          summaryMsg = `已修改 ${appliedCount} 处 · ${remainingFailed} 处未应用（原批注已保留）`;
           setJob(jobKey, { status: 'review', label: summaryMsg, localEditedAfterSend: false, error: '' });
           showToast(summaryMsg, 'err');
         } else if ((incoming.lastDiffs || []).length > 0) {
-          summaryMsg = `已精准修改 ${incoming.lastDiffs.length} 处（点绿底可逐条保留或撤回）`;
+          summaryMsg = `已修改 ${incoming.lastDiffs.length} 处 · 点绿底逐条保留或撤回`;
           setJob(jobKey, { status: 'review', label: summaryMsg, localEditedAfterSend: false, error: '' });
           showToast(summaryMsg);
         } else {
@@ -886,26 +1016,47 @@
           showToast(summaryMsg);
         }
       } else {
+        state.annotationsByLang = {
+          default: [...(state.article.annotationsByLang?.default || [])],
+          en: [...(state.article.annotationsByLang?.en || [])]
+        };
+        state.annSummaryPrompt = state.article.annSummaryPrompt || '';
+        state.annExpanded = getAnnotations().some((a) => a.failed);
         setJob(jobKey, { status: 'idle', label: '', localEditedAfterSend: false, error: '' });
         showToast(summaryMsg);
       }
       if (state.annAttachedToChat) void clearHostStagedContext(true);
+    } else {
+      // 首次打开或加载已有稿件时，完整恢复未发送批注与总要求
+      state.annotationsByLang = {
+        default: [...(state.article.annotationsByLang?.default || [])],
+        en: [...(state.article.annotationsByLang?.en || [])]
+      };
+      state.annSummaryPrompt = state.article.annSummaryPrompt || '';
+      state.annExpanded = getAnnotations().some((a) => a.failed);
     }
   }
 
   function hydrateBootstrap(data) {
     if (!data) return;
     if (Array.isArray(data.articles)) state.articles = data.articles;
+    if (Array.isArray(data.sessions)) state.sessions = data.sessions;
+    if (data.sessionId && !state.sessionId) state.sessionId = data.sessionId;
     const incoming = data.pushedArticle || data.activeArticle;
 
     if (data.pushedArticle && incoming) {
       const currentHasContent = Boolean(state.article.id || state.article.markdown.trim() || state.article.title.trim());
       // 1. 跨稿件保护：当前正在写 B 稿，收到 A 稿回填，绝不顶掉 B！
       if (currentHasContent && state.article.id && incoming.id && incoming.id !== state.article.id) {
-        setJob(incoming.id, { status: 'review', label: '已收到 AI 更新，等待切换验收', localEditedAfterSend: false, error: '' });
-        state.bgArrival = { id: incoming.id, title: incoming.title || '未命名文章', note: data.note || 'AI 已更新' };
+        const appliedCount = data.appliedCount || (incoming.lastDiffs || []).length || 0;
+        const failCount = (data.failedEdits || []).length;
+        const arrivalMsg = data.isPatch
+          ? `已完成 ${appliedCount} 处修改${failCount ? `，${failCount} 处待处理` : ''}`
+          : (data.note || '已收到新版本');
+        setJob(incoming.id, { status: 'review', label: arrivalMsg, localEditedAfterSend: false, error: '' });
+        state.bgArrival = { id: incoming.id, title: incoming.title || '未命名文章', note: arrivalMsg };
         syncOpenTabsWithArticles();
-        showToast(`《${state.bgArrival.title}》已收到 AI 更新`);
+        showToast(`《${state.bgArrival.title}》${arrivalMsg}`);
         state.bootstrapped = true;
         renderMainPreserveScroll();
         return;
@@ -938,8 +1089,10 @@
       syncOpenTabsWithArticles();
     }
 
+    const wasInitial = !state.bootstrapped;
     state.bootstrapped = true;
     renderBubble(); renderOverlay(); renderMain();
+    if (wasInitial && incoming) restoreArticleReadPosition();
   }
 
   window.addEventListener('message', (event) => {
@@ -959,36 +1112,74 @@
     else if (msg.method === 'ui/notifications/tool-result' && msg.params?.structuredContent) hydrateBootstrap(msg.params.structuredContent);
   });
 
-  /* 真实三态保存：只以服务端 ok === true 为准，绝不造假绿点 */
-  function scheduleAutoSave(immediate = false) {
+  /* 真实四态保存 + 切稿前强制落盘（绝不丢 650ms 防抖内的最后几下修改） */
+  async function performSaveNow() {
     clearTimeout(saveDebounce);
+    saveDebounce = null;
     state.saveState = 'saving';
     state.saveError = '';
     updateSaveStatusUI();
-    const run = async () => {
-      const hadId = Boolean(state.article.id);
-      const res = await callServer('saveArticle', { article: Object.assign({}, state.article, { activeLang: state.activeLang }) });
-      if (res && res.ok === true && res.article) {
-        state.article.id = res.article.id;
-        if (res.article.channels) state.article.channels = res.article.channels;
-        if (Array.isArray(res.articles)) state.articles = res.articles;
-        pinTabId(state.article.id);
-        syncOpenTabsWithArticles();
-        state.saveState = 'saved';
-        state.lastSavedAt = Date.now();
-        state.saveError = '';
-        if (!hadId && state.article.id) renderTabStripOnly();
-        // 如果之前有保存失败横幅，保存成功后立刻清除
-        if (document.getElementById('save-error-strip')) renderMainPreserveScroll();
-        else updateSaveStatusUI();
-      } else {
-        state.saveState = 'error';
-        state.saveError = (res && res.error) || '写入本机失败或服务已断开';
-        renderMainPreserveScroll();
+    const hadId = Boolean(state.article.id);
+    const payloadArticle = Object.assign({}, state.article, {
+      activeLang: state.activeLang,
+      sessionId: state.article.sessionId || state.sessionId || '',
+      annotationsByLang: state.annotationsByLang,
+      annSummaryPrompt: state.annSummaryPrompt
+    });
+    const res = await callServer('saveArticle', {
+      sessionId: state.sessionId || state.article.sessionId || '',
+      article: payloadArticle
+    });
+    if (res && res.ok === true && res.article) {
+      state.article.id = res.article.id;
+      if (res.article.sessionId) state.article.sessionId = res.article.sessionId;
+      if (res.article.channels) state.article.channels = res.article.channels;
+      if (res.article.versions) state.article.versions = res.article.versions;
+      if (Array.isArray(res.articles)) state.articles = res.articles;
+      if (Array.isArray(res.sessions)) state.sessions = res.sessions;
+      pinTabId(state.article.id);
+      syncOpenTabsWithArticles();
+      state.saveState = 'saved';
+      state.lastSavedAt = Date.now();
+      state.saveError = '';
+      if (!hadId && state.article.id) renderTabStripOnly();
+      if (document.getElementById('save-error-strip')) renderMainPreserveScroll();
+      else updateSaveStatusUI();
+      return true;
+    }
+    state.saveState = 'error';
+    state.saveError = (res && res.error) || '写入本机失败或服务已断开';
+    renderMainPreserveScroll();
+    return false;
+  }
+
+  function scheduleAutoSave(immediate = false) {
+    clearTimeout(saveDebounce);
+    state.saveState = immediate ? 'saving' : 'dirty';
+    state.saveError = '';
+    updateSaveStatusUI();
+    if (immediate) void performSaveNow();
+    else saveDebounce = setTimeout(() => { void performSaveNow(); }, 650);
+  }
+
+  async function flushPendingSave() {
+    clearTimeout(annSaveDebounce);
+    if (state.article.id && (state.annotationsByLang.default.length || state.annotationsByLang.en.length || state.annSummaryPrompt)) {
+      await callServer('saveAnnotations', {
+        articleId: state.article.id,
+        sessionId: state.sessionId,
+        annotationsByLang: state.annotationsByLang,
+        annSummaryPrompt: state.annSummaryPrompt
+      });
+    }
+    if (saveDebounce || state.saveState === 'dirty' || state.saveState === 'saving') {
+      const ok = await performSaveNow();
+      if (!ok) {
+        showToast('当前稿件尚未保存成功，已阻止切换以免丢稿', 'err');
+        return false;
       }
-    };
-    if (immediate) void run();
-    else saveDebounce = setTimeout(run, 650);
+    }
+    return true;
   }
 
   function updateSaveStatusUI() {
@@ -1582,9 +1773,9 @@
     // 2. 跨稿件 AI 回填提醒（绝不静默覆盖当前稿）
     if (state.bgArrival) {
       strips.push(`<div class="status-strip is-ok">
-        <span>《${esc(state.bgArrival.title)}》已收到 AI 更新</span>
+        <span>《${esc(state.bgArrival.title)}》${esc(state.bgArrival.note || '已完成更新')}</span>
         <div style="display:flex;gap:5px;">
-          <button class="btn is-primary" style="height:22px;font-size:11px;" data-act="openBgArrival">切过去验收</button>
+          <button class="btn is-primary" style="height:22px;font-size:11px;" data-act="openBgArrival">回去验收</button>
           <button class="btn is-ghost" style="height:22px;font-size:11px;" data-act="dismissBgArrival">忽略</button>
         </div>
       </div>`);
@@ -1607,7 +1798,7 @@
       strips.push(`<div class="status-strip is-blue">
         <div style="display:flex;align-items:center;gap:7px;">
           <span class="pulse-dot"></span>
-          <span>${esc(job.label || '左侧处理中')} · <span id="job-elapsed">已 ${sec}s</span></span>
+          <span>${esc(job.label || '左侧正在修改')} · 原稿仍可查看 · <span id="job-elapsed">已 ${sec}s</span></span>
         </div>
         <div style="display:flex;gap:4px;">
           <button class="btn" style="height:22px;font-size:11px;" data-act="refreshActiveFromServer">拉取检查</button>
@@ -1630,16 +1821,91 @@
 
   function renderPublishPaper() {
     const cur = getActiveDoc();
+    const latestV = getLatestVersionNum();
+    const isFinalized = Boolean(state.article.finalizedVersion);
+    const imgs = (state.article.images || []).filter((i) => safeImgSrc(i.dataUrl));
+    const blocks = parseBlocksWithLines(cur.markdown).filter((b) => b.type !== 'pagebreak');
     const channels = [
+      { id: 'studio', label: '配图与样式' },
       { id: 'wechat', label: '公众号' },
       { id: 'xiaohongshu', label: '小红书' },
       { id: 'twitter', label: 'Twitter' },
       { id: 'douyin', label: '抖音' },
-      { id: 'project', label: '项目 / .md' }
+      { id: 'project', label: '.md / 项目' }
     ];
     let body = '';
 
-    if (state.pubChannel === 'wechat') {
+    if (state.pubChannel === 'studio') {
+      const blockOpts = blocks.map((b, i) => {
+        const preview = String(b.raw || b.text || '').replace(/^#+\s*/, '').replace(/\s+/g, ' ').slice(0, 22);
+        return `<option value="${i}">第 ${i + 1} 段后 · ${esc(preview || '段落')}</option>`;
+      }).join('');
+      const hasEn = Boolean(state.article.translations?.en?.markdown);
+      body = `<div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="studio-sec" style="background:var(--tile-bg);">
+          <div class="studio-sec-head">
+            <div>
+              <strong style="font-size:13px;">${isFinalized ? `已定稿 · v${state.article.finalizedVersion}` : `当前版本 v${latestV}（尚未标为定稿）`}</strong>
+              <div style="font-size:11.5px;color:var(--fg-3);margin-top:2px;">定稿后将自动保护该里程碑版本，随后安心配图、换排版样式或按平台导出</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn ${isFinalized ? 'is-soft' : 'is-primary'}" data-act="toggleFinalize">${isFinalized ? '取消定稿标记' : '确认定稿并锁定里程碑'}</button>
+              <button class="btn is-soft" data-act="askTranslateEn">${hasEn ? '同步英文版' : '生成英文版'}</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="studio-sec">
+          <div class="studio-sec-head">
+            <strong style="font-size:13px;">1. 定稿配图与落位（${imgs.length} 张）</strong>
+            <div style="display:flex;gap:6px;">
+              <label class="btn is-soft" style="cursor:pointer;"><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="display:none;" data-act="uploadFiles" />本地传图</label>
+              <button class="btn is-primary" data-act="askAiImages">让左侧 AI 配图 →</button>
+            </div>
+          </div>
+          ${imgs.length ? `<div style="display:flex;flex-direction:column;gap:8px;">${imgs.map((im, idx) => {
+            const usedInDoc = cur.markdown.includes(`asset://${im.id}`);
+            return `<div class="studio-img-row">
+              <img src="${esc(im.dataUrl)}" alt="${esc(im.label || '')}" />
+              <div style="flex:1;min-width:0;">
+                <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(im.label || `配图 ${idx + 1}`)}</div>
+                <div style="font-size:11px;color:${usedInDoc ? 'var(--ok)' : 'var(--fg-3)'};margin-top:2px;">${usedInDoc ? '✓ 已插入正文' : '尚未落位到正文'}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+                <button class="btn is-soft" style="height:26px;font-size:11px;" data-act="insertImgAt" data-img-id="${esc(im.id || '')}" data-pos="cover">放文首封面</button>
+                ${blocks.length ? `<select class="studio-select" id="img-pos-${idx}">${blockOpts}</select>
+                <button class="btn is-primary" style="height:26px;font-size:11px;" data-act="insertImgAfterBlock" data-img-id="${esc(im.id || '')}" data-select-id="img-pos-${idx}">插入</button>` : ''}
+                <button class="icon-btn" style="width:24px;height:24px;font-size:11px;" data-act="removeImage" data-idx="${idx}" title="移除配图">✕</button>
+              </div>
+            </div>`;
+          }).join('')}</div>` : `<div style="font-size:12px;color:var(--fg-3);padding:8px 2px;">还没有配图。可以直接拖入本地图片，或点击「让左侧 AI 配图」自动生成并精准插入段落。</div>`}
+        </div>
+
+        <div class="studio-sec">
+          <div class="studio-sec-head">
+            <strong style="font-size:13px;">2. 排版样式与金句笔触</strong>
+            <button class="btn is-soft" style="height:25px;font-size:11px;" data-act="applyPanguToDoc">一键整理盘古之白</button>
+          </div>
+          <div class="tile-grid-3">
+            <button class="tile ${state.readStyle === 'reading' ? 'is-on' : ''}" data-act="setReadStyle" data-style="reading">${ICONS.book}<span>书卷阅读</span></button>
+            <button class="tile ${state.readStyle === 'system' ? 'is-on' : ''}" data-act="setReadStyle" data-style="system">${ICONS.sys}<span>现代无衬线</span></button>
+            <button class="tile ${state.readStyle === 'academic' ? 'is-on' : ''}" data-act="setReadStyle" data-style="academic">${ICONS.cap}<span>学术经典</span></button>
+          </div>
+          <div class="tile-grid-4">
+            <button class="tile tile-sm ${state.hlStyle === 'half' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="half">半高荧光</button>
+            <button class="tile tile-sm ${state.hlStyle === 'marker' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="marker">马克笔</button>
+            <button class="tile tile-sm ${state.hlStyle === 'pill' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="pill">金句胶囊</button>
+            <button class="tile tile-sm ${state.hlStyle === 'underline' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="underline">手绘底线</button>
+          </div>
+          <div style="font-size:11.5px;color:var(--fg-3);">顶部可继续按需切换「公众号 / 小红书 / Twitter / 抖音 / .md」做多平台派生导出，不会改乱主稿。</div>
+        </div>
+
+        <div class="studio-sec">
+          <div class="studio-sec-head"><strong style="font-size:13px;">成片预览</strong><button class="btn is-soft" style="height:25px;font-size:11px;" data-act="copyFullMarkdown">复制 Markdown</button></div>
+          <div class="wechat-frame">${toWechatHtml(cur.markdown, cur.title, state.wechatTheme)}</div>
+        </div>
+      </div>`;
+    } else if (state.pubChannel === 'wechat') {
       const html = toWechatHtml(cur.markdown, cur.title, state.wechatTheme);
       body = `<div class="pub-toolbar">
         <div style="display:flex;gap:5px;flex-wrap:wrap;">${Object.entries(WECHAT_THEMES).map(([k, v]) => `<button class="btn ${state.wechatTheme === k ? 'is-primary' : 'is-soft'}" style="height:26px;font-size:11.5px;" data-act="setWechatTheme" data-theme="${k}">${esc(v.label)}</button>`).join('')}</div>
@@ -1846,20 +2112,22 @@
     const hasDoc = Boolean(cur.markdown.trim() || cur.title.trim() || state.article.markdown.trim());
     const hasEn = Boolean(state.article.translations?.en?.markdown);
     const enStale = Boolean(state.article.translations?.en?.stale);
+    const latestV = getLatestVersionNum();
+    const isFinalized = Boolean(state.article.finalizedVersion);
     const blocks = parseBlocksWithLines(cur.markdown);
 
     slot.innerHTML = `
       <header class="topbar">
-        <button class="lib-trigger ${state.overlay === 'library' ? 'is-active' : ''}" data-act="toggleLibrary" title="作品库与搜索">${ICONS.library}<span class="lib-count">${state.articles.length}</span></button>
+        <button class="lib-trigger ${state.overlay === 'library' ? 'is-active' : ''}" data-act="toggleLibrary" title="按对话文件夹查看全部作品">${ICONS.library}<span class="lib-count">${state.articles.length}</span></button>
         <div class="tab-strip" id="tab-strip">${renderTabsMarkup()}</div>
         <div class="top-actions">
           ${hasDoc && hasEn ? `<div class="seg">
             <button class="seg-btn ${state.activeLang === 'default' ? 'is-on' : ''}" data-act="switchLang" data-lang="default">中</button>
             <button class="seg-btn ${state.activeLang === 'en' ? 'is-on' : ''}" data-act="switchLang" data-lang="en">EN${enStale ? '<span class="stale-dot"></span>' : ''}</button>
           </div>` : ''}
-          <button class="icon-btn ${state.findOpen ? 'is-active' : ''}" data-act="toggleFind" title="页内查找 (Cmd+F)">${ICONS.search}</button>
-          <button class="icon-btn ${state.mode === 'publish' ? 'is-active' : ''}" data-act="togglePublish" ${!hasDoc ? 'disabled' : ''} title="发布与多平台导出">${ICONS.share}</button>
-          <button class="icon-btn ${state.overlay === 'aa' ? 'is-active' : ''}" data-act="toggleAa" title="阅读风格、目录与历史">Aa</button>
+          ${hasDoc ? `<button class="ver-pill ${state.overlay === 'versions' ? 'is-active' : ''} ${isFinalized ? 'is-final' : ''}" data-act="toggleVersions" title="版本时间线、对比与定稿里程碑">v${latestV}${isFinalized ? ' · 定稿' : ''} ▾</button>` : ''}
+          <button class="stage-pill ${state.mode === 'publish' ? 'is-active' : ''}" data-act="togglePublish" ${!hasDoc ? 'disabled' : ''} title="定稿配图、换样式与多平台导出">${state.mode === 'publish' ? '返回写作' : '定稿'}</button>
+          <button class="icon-btn ${state.overlay === 'aa' ? 'is-active' : ''}" data-act="toggleAa" title="阅读辅助、目录与源码">Aa</button>
         </div>
       </header>
       ${renderStatusStack()}
@@ -1912,6 +2180,7 @@
         ticks.forEach((t) => t.classList.toggle('is-cur', Number(t.getAttribute('data-idx')) === curH));
         document.querySelectorAll('.md-outline-link').forEach((l) => l.classList.toggle('is-cur', Number(l.getAttribute('data-idx')) === curH));
       }
+      schedulePersistReadPosition(scroller.scrollTop);
     });
   }
 
@@ -1979,14 +2248,73 @@
     slot.innerHTML = '';
   }
 
+  function renderLibraryListHtml() {
+    const q = state.libQuery.trim().toLowerCase();
+    const filtered = q
+      ? state.articles.filter((a) =>
+          String(a.title || '').toLowerCase().includes(q) ||
+          String(a.sessionTitle || '').toLowerCase().includes(q)
+        )
+      : state.articles;
+    if (!filtered.length) return '<div style="padding:20px;text-align:center;color:var(--fg-3);font-size:12px;">没有匹配的作品</div>';
+
+    const renderRow = (a, showAttachBtn = false) => `<div class="lib-row ${a.id === state.article.id ? 'is-active' : ''}" data-act="loadArticle" data-id="${esc(a.id)}">
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(a.title || '未命名文章')}</div>
+        <div style="font:10.5px var(--font-mono);color:var(--fg-3);margin-top:1px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+          <span>v${a.latestVersion || a.versionCount || 1}</span>
+          ${a.finalizedVersion ? '<span class="ver-final-tag">定稿</span>' : ''}
+          <span>${fmtNum(a.wordCount)} 字</span>
+          ${a.pendingAnnCount ? `<span style="color:var(--blue);">${a.pendingAnnCount} 批注</span>` : ''}
+          ${a.hasEn ? '<span>EN</span>' : ''}
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:3px;">
+        ${showAttachBtn && state.sessionId ? `<button class="btn is-soft" style="height:22px;padding:0 6px;font-size:10.5px;" data-act="attachToSession" data-id="${esc(a.id)}" title="把这篇旧稿挂进当前对话文件夹继续修改">接力</button>` : ''}
+        ${state.confirmDeleteId === a.id
+          ? `<button class="btn is-danger" style="height:22px;padding:0 6px;font-size:11px;" data-act="confirmDeleteArticle" data-id="${esc(a.id)}">确认删</button>`
+          : `<button class="icon-btn" style="width:22px;height:22px;font-size:11px;" data-act="askDeleteArticle" data-id="${esc(a.id)}" title="永久删除">✕</button>`}
+      </div>
+    </div>`;
+
+    // 按 Session 文件夹分组：当前对话文件夹优先置顶，其次其他对话文件夹，最后未分组归档
+    const curSessionArts = state.sessionId ? filtered.filter((a) => a.sessionId === state.sessionId) : [];
+    const otherGroups = new Map();
+    const ungrouped = [];
+    for (const a of filtered) {
+      if (state.sessionId && a.sessionId === state.sessionId) continue;
+      if (a.sessionId) {
+        const g = otherGroups.get(a.sessionId) || { id: a.sessionId, title: a.sessionTitle || a.title || '历史对话', items: [] };
+        g.items.push(a);
+        otherGroups.set(a.sessionId, g);
+      } else {
+        ungrouped.push(a);
+      }
+    }
+
+    const parts = [];
+    if (state.sessionId) {
+      parts.push(`<div class="lib-group-title"><span>当前对话文件夹</span><span>${curSessionArts.length}</span></div>`);
+      if (curSessionArts.length) parts.push(curSessionArts.map((a) => renderRow(a, false)).join(''));
+      else parts.push('<div style="padding:8px 6px;font-size:11.5px;color:var(--fg-3);">本对话暂无稿件，可直接起稿或从下方历史对话点「接力」继续改</div>');
+    }
+    for (const g of otherGroups.values()) {
+      parts.push(`<div class="lib-group-title"><span>对话 · ${esc(g.title.slice(0, 22))}</span><span>${g.items.length}</span></div>`);
+      parts.push(g.items.map((a) => renderRow(a, true)).join(''));
+    }
+    if (ungrouped.length) {
+      if (state.sessionId || otherGroups.size > 0) parts.push(`<div class="lib-group-title"><span>归档作品</span><span>${ungrouped.length}</span></div>`);
+      parts.push(ungrouped.map((a) => renderRow(a, true)).join(''));
+    }
+    return parts.join('');
+  }
+
   function renderOverlay() {
     const slot = document.getElementById('slot-overlay');
     if (!slot) return;
 
-    /* 1. 可搜索「作品库」浮层（档案馆，与顶部工作 Tab 彻底分离） */
+    /* 1. 按对话文件夹分组的可搜索「作品库」浮层 */
     if (state.overlay === 'library') {
-      const q = state.libQuery.trim().toLowerCase();
-      const filtered = q ? state.articles.filter((a) => String(a.title || '').toLowerCase().includes(q)) : state.articles;
       slot.innerHTML = `<div class="mask is-clear" data-act="closeOverlay">
         <div class="lib-popover" data-stop="true">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
@@ -1996,21 +2324,53 @@
               <button class="btn is-primary" style="height:24px;padding:0 8px;font-size:11px;" data-act="newArticle">+ 新稿</button>
             </div>
           </div>
-          <input class="input" id="lib-search-input" style="height:29px;font-size:12px;" placeholder="搜索作品标题…" value="${esc(state.libQuery)}" />
-          <div class="lib-list">
-            ${filtered.length ? filtered.map((a) => `<div class="lib-row ${a.id === state.article.id ? 'is-active' : ''}" data-act="loadArticle" data-id="${esc(a.id)}">
-              <div style="min-width:0;flex:1;">
-                <div style="font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(a.title || '未命名文章')}</div>
-                <div style="font:10.5px var(--font-mono);color:var(--fg-3);margin-top:1px;">v${a.versionCount || 1} · ${fmtNum(a.wordCount)} 字${a.hasEn ? ' · EN' : ''}</div>
-              </div>
-              ${state.confirmDeleteId === a.id
-                ? `<button class="btn is-danger" style="height:22px;padding:0 6px;font-size:11px;" data-act="confirmDeleteArticle" data-id="${esc(a.id)}">确认删</button>`
-                : `<button class="icon-btn" style="width:22px;height:22px;font-size:11px;" data-act="askDeleteArticle" data-id="${esc(a.id)}" title="永久删除">✕</button>`}
-            </div>`).join('') : '<div style="padding:20px;text-align:center;color:var(--fg-3);font-size:12px;">没有匹配的作品</div>'}
-          </div>
+          <input class="input" id="lib-search-input" style="height:29px;font-size:12px;" placeholder="搜索作品或对话文件夹…" value="${esc(state.libQuery)}" />
+          <div class="lib-list">${renderLibraryListHtml()}</div>
         </div>
       </div>`;
       setTimeout(() => { const inp = document.getElementById('lib-search-input'); if (inp && document.activeElement !== inp) inp.focus(); }, 0);
+      return;
+    }
+
+    /* 1.5 显性 Git 式版本时间线与定稿里程碑浮层（顶栏 vN ▾ 一键直达） */
+    if (state.overlay === 'versions') {
+      const versions = (state.article.versions || []).slice().reverse();
+      const finV = state.article.finalizedVersion;
+      slot.innerHTML = `<div class="mask is-clear" data-act="closeOverlay">
+        <div class="aa-popover" data-stop="true" style="width:296px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px 8px;border-bottom:1px solid var(--border);">
+            <strong style="font-size:12.5px;">版本历史 (${versions.length || 1})</strong>
+            <div style="display:flex;gap:5px;">
+              <button class="btn is-soft" style="height:24px;padding:0 8px;font-size:11px;" data-act="saveManualSnapshot">打快照</button>
+              <button class="btn ${finV ? 'is-soft' : 'is-primary'}" style="height:24px;padding:0 8px;font-size:11px;" data-act="toggleFinalize">${finV ? '已定稿 v' + finV : '标为定稿'}</button>
+            </div>
+          </div>
+          <div class="insp-body" style="gap:6px;padding:10px;">
+            ${versions.length ? versions.map((v, revIdx) => {
+              const origIdx = (state.article.versions || []).indexOf(v);
+              const isFin = finV && Number(finV) === Number(v.v);
+              return `<div style="padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:${revIdx === 0 ? 'var(--tile-bg)' : 'var(--paper-bg)'};display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <div style="display:flex;align-items:center;gap:5px;min-width:0;">
+                    <strong style="font:600 12px var(--font-mono);">v${v.v}${v.lang === 'en' ? ' · EN' : ''}</strong>
+                    ${revIdx === 0 ? '<span style="font-size:10px;color:var(--blue);font-weight:600;">当前</span>' : ''}
+                    ${isFin ? '<span class="ver-final-tag">定稿</span>' : ''}
+                  </div>
+                  <span style="font:10.5px var(--font-mono);color:var(--fg-3);">${v.at ? fmtClock(v.at) : ''}</span>
+                </div>
+                <div style="font-size:11.5px;color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(v.note || '版本快照')}</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <span style="font:10.5px var(--font-mono);color:var(--fg-3);">${fmtNum(String(v.markdown || '').replace(/\s+/g, '').length)} 字</span>
+                  <div style="display:flex;gap:4px;">
+                    <button class="btn is-ghost" style="height:22px;padding:0 6px;font-size:11px;" data-act="previewVersionDiff" data-idx="${origIdx}">对比</button>
+                    <button class="btn is-soft" style="height:22px;padding:0 7px;font-size:11px;" data-act="previewVersion" data-idx="${origIdx}">预览 / 恢复</button>
+                  </div>
+                </div>
+              </div>`;
+            }).join('') : '<div style="padding:20px 8px;text-align:center;color:var(--fg-3);font-size:12px;">写下内容后将自动记录版本历史</div>'}
+          </div>
+        </div>
+      </div>`;
       return;
     }
 
@@ -2222,7 +2582,7 @@
     const r = new FileReader();
     r.onload = async () => {
       await clearHostStagedContext(true);
-      const res = await callServer('importMarkdownText', { fileName: file.name, content: String(r.result || '') });
+      const res = await callServer('importMarkdownText', { fileName: file.name, content: String(r.result || ''), sessionId: state.sessionId });
       if (res && res.ok && res.article) {
         state.article = normalizeArticle(res.article);
         state.articles = res.articles || state.articles;
@@ -2245,6 +2605,7 @@
     state.selPop = null;
     window.getSelection && window.getSelection().removeAllRanges();
     renderBubble(); renderMainPreserveScroll();
+    schedulePersistAnnotations();
     scheduleStageSyncIfAttached();
     if (sendImmediately) triggerAnnotationsSend(false);
   }
@@ -2255,25 +2616,25 @@
     const list = anns.map((a, i) => `${i + 1}. 「${a.quote}」\n   → ${a.comment}`).join('\n');
     const summary = state.annSummaryPrompt.trim();
     const isEn = state.activeLang === 'en';
+    const sessionHint = state.sessionId ? `，sessionId=${state.sessionId}` : '';
     const mustRead = (state.dirtyForHost || isEn)
       ? `（修改前务必先调用 \`get_current_article({ lang: "${isEn ? 'en' : 'default'}" })\` 核对最新全文）`
       : '（若尚未读取全文，先调 `get_current_article`）';
     return [
       `[Article Studio · 划线修改（${anns.length} 处${isEn ? ' · EN' : ''}）]`,
-      `文章：《${cur.title || '未命名文章'}》（articleId=${state.article.id || 'current'}）${mustRead}`,
+      `文章：《${cur.title || '未命名文章'}》（articleId=${state.article.id || 'current'}${sessionHint}）${mustRead}`,
       `划线与批注：\n${list}`,
       summary ? `整体补充：\n${summary}` : '',
-      `请优先调用 \`patch_article\` 精准替换受影响片段（传入 \`articleId\`、\`lang: "${isEn ? 'en' : 'default'}"\` 与 \`edits: [{ find, replace }]\`），完成后仅回复 1 行简短确认，勿在对话里重复输出全文。`
+      `请优先调用 \`patch_article\` 精准替换受影响片段（传入 \`sessionId\`、\`articleId\`、\`lang: "${isEn ? 'en' : 'default'}"\` 与 \`edits: [{ find, replace }]\`），生成新版本并在完成后仅回复 1 行简短确认（若部分未匹配请如实报告），勿在对话里重复输出全文。`
     ].filter(Boolean).join('\n\n');
   }
 
   async function triggerAnnotationsSend(attachOnly) {
     const anns = getAnnotations();
     if (!anns.length) return;
-    // 发送或暂存前，确保当前手改已落盘
-    if (state.saveState === 'dirty' || state.saveState === 'saving') {
-      await new Promise((r) => { scheduleAutoSave(true); setTimeout(r, 120); });
-    }
+    // 发送或暂存前，确保当前手改已真实落盘
+    const savedOk = await flushPendingSave();
+    if (!savedOk) return;
     const msg = buildAnnotationsMessage();
     const targetKey = currentJobKey();
 
@@ -2295,7 +2656,7 @@
     }
 
     if (!state.canMessageHost) return copyText(msg, '独立预览模式已复制修改指令');
-    setJob(targetKey, { status: 'running', label: `按 ${anns.length} 处划线局部修改`, startedAt: Date.now(), localEditedAfterSend: false, error: '' });
+    setJob(targetKey, { status: 'running', label: `左侧正在修改这 ${anns.length} 处`, startedAt: Date.now(), localEditedAfterSend: false, error: '' });
     renderMainPreserveScroll();
     try {
       await postRpc('ui/message', { role: 'user', content: { type: 'text', text: msg } });
@@ -2311,21 +2672,32 @@
 
   async function switchToArticleById(targetId) {
     if (!targetId) return;
-    clearTimeout(saveDebounce);
+    // 1. 切稿前先强制把未落盘手改和批注写入本机，绝不丢 650ms 防抖内的最后几下编辑
+    const flushed = await flushPendingSave();
+    if (!flushed) return;
     await clearHostStagedContext(true);
-    const res = await callServer('loadArticle', { id: targetId });
+    const res = await callServer('loadArticle', { id: targetId, sessionId: state.sessionId });
     if (res && res.ok && res.article) {
       state.article = normalizeArticle(res.article);
+      if (Array.isArray(res.articles)) state.articles = res.articles;
+      if (Array.isArray(res.sessions)) state.sessions = res.sessions;
       pinTabId(state.article.id);
       syncOpenTabsWithArticles();
       if (state.bgArrival && state.bgArrival.id === targetId) state.bgArrival = null;
       state.pendingConflict = null;
       state.activeLang = res.article.activeLang === 'en' && res.article.translations?.en ? 'en' : 'default';
-      state.annotationsByLang = { default: [], en: [] };
-      state.annSummaryPrompt = ''; state.annExpanded = false; state.annAttachedToChat = false;
+      // 完整恢复该文章落盘的未发送批注与整体要求！
+      state.annotationsByLang = {
+        default: [...(state.article.annotationsByLang?.default || [])],
+        en: [...(state.article.annotationsByLang?.en || [])]
+      };
+      state.annSummaryPrompt = state.article.annSummaryPrompt || '';
+      state.annExpanded = getAnnotations().some((a) => a.failed);
+      state.annAttachedToChat = false;
       state.saveState = 'saved'; state.lastSavedAt = Date.now(); state.saveError = '';
       state.dirtyForHost = true; state.overlay = ''; state.confirmDeleteId = ''; state.mode = 'write'; state.editingBlockIdx = -1;
       renderOverlay(); renderMain();
+      restoreArticleReadPosition();
     } else {
       showToast(`打开作品失败：${res?.error || '文件不存在'}`, 'err');
     }
@@ -2429,6 +2801,7 @@
         if (v && getAnnotations()[idx]) { getAnnotations()[idx].comment = v; getAnnotations()[idx].failed = false; }
         state.editingAnnIdx = -1;
         renderMainPreserveScroll();
+        schedulePersistAnnotations();
         scheduleStageSyncIfAttached();
       } else if (e.key === 'Escape') { state.editingAnnIdx = -1; renderMainPreserveScroll(); }
     }
@@ -2454,14 +2827,7 @@
     if (t.id === 'lib-search-input') {
       state.libQuery = t.value;
       const list = document.querySelector('.lib-list');
-      if (list) {
-        const q = state.libQuery.trim().toLowerCase();
-        const filtered = q ? state.articles.filter((a) => String(a.title || '').toLowerCase().includes(q)) : state.articles;
-        list.innerHTML = filtered.length ? filtered.map((a) => `<div class="lib-row ${a.id === state.article.id ? 'is-active' : ''}" data-act="loadArticle" data-id="${esc(a.id)}">
-          <div style="min-width:0;flex:1;"><div style="font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(a.title || '未命名文章')}</div><div style="font:10.5px var(--font-mono);color:var(--fg-3);margin-top:1px;">v${a.versionCount || 1} · ${fmtNum(a.wordCount)} 字${a.hasEn ? ' · EN' : ''}</div></div>
-          <button class="icon-btn" style="width:22px;height:22px;font-size:11px;" data-act="askDeleteArticle" data-id="${esc(a.id)}">✕</button>
-        </div>`).join('') : '<div style="padding:20px;text-align:center;color:var(--fg-3);font-size:12px;">没有匹配的作品</div>';
-      }
+      if (list) list.innerHTML = renderLibraryListHtml();
       return;
     }
     if (t.id === 'find-input') {
@@ -2477,6 +2843,7 @@
     }
     if (t.getAttribute?.('data-ann-summary')) {
       state.annSummaryPrompt = t.value;
+      schedulePersistAnnotations();
       scheduleStageSyncIfAttached();
       return;
     }
@@ -2557,8 +2924,76 @@
       state.overlay = ''; state.dispatchJob = null; state.confirmDeleteId = ''; return renderOverlay();
     }
     if (act === 'toggleLibrary') { state.overlay = state.overlay === 'library' ? '' : 'library'; state.confirmDeleteId = ''; return renderOverlay(); }
+    if (act === 'toggleVersions') { state.overlay = state.overlay === 'versions' ? '' : 'versions'; return renderOverlay(); }
     if (act === 'toggleAa') { state.overlay = state.overlay === 'aa' ? '' : 'aa'; return renderOverlay(); }
     if (act === 'setInspTab') { state.inspTab = el.getAttribute('data-tab') || 'style'; return renderOverlay(); }
+
+    /* 定稿里程碑、手工快照与跨对话接力 */
+    if (act === 'saveManualSnapshot') {
+      const savedOk = await performSaveNow();
+      if (!savedOk) return;
+      const curDoc = getActiveDoc();
+      const res = await callServer('saveArticle', {
+        sessionId: state.sessionId,
+        article: Object.assign({}, state.article, { activeLang: state.activeLang, title: curDoc.title }),
+        pushVersion: true,
+        versionNote: '手工快照'
+      });
+      if (res && res.ok && res.article) {
+        state.article = normalizeArticle(res.article);
+        if (Array.isArray(res.articles)) state.articles = res.articles;
+        renderOverlay(); renderMainPreserveScroll();
+        showToast(`已保存版本快照 v${getLatestVersionNum()}`);
+      } else showToast(res?.error || '保存快照失败', 'err');
+      return;
+    }
+    if (act === 'toggleFinalize') {
+      const savedOk = await flushPendingSave();
+      if (!savedOk) return;
+      const curDoc = getActiveDoc();
+      const isCurrentlyFinal = Boolean(state.article.finalizedVersion);
+      const res = await callServer('finalizeArticle', {
+        articleId: state.article.id,
+        sessionId: state.sessionId,
+        unfinalize: isCurrentlyFinal,
+        currentLang: state.activeLang,
+        currentTitle: curDoc.title,
+        currentMarkdown: curDoc.markdown,
+        docTheme: state.readStyle
+      });
+      if (res && res.ok && res.article) {
+        state.article = normalizeArticle(res.article);
+        if (Array.isArray(res.articles)) state.articles = res.articles;
+        renderOverlay(); renderMainPreserveScroll();
+        showToast(res.finalizedVersion ? `已将 v${res.finalizedVersion} 标记为定稿里程碑` : '已取消定稿标记');
+      } else showToast(res?.error || '更新定稿状态失败', 'err');
+      return;
+    }
+    if (act === 'attachToSession') {
+      e.stopPropagation();
+      const targetId = el.getAttribute('data-id');
+      if (!targetId) return;
+      const flushed = await flushPendingSave();
+      if (!flushed) return;
+      const res = await callServer('attachToSession', { articleId: targetId, sessionId: state.sessionId });
+      if (res && res.ok && res.article) {
+        state.article = normalizeArticle(res.article);
+        if (Array.isArray(res.articles)) state.articles = res.articles;
+        if (Array.isArray(res.sessions)) state.sessions = res.sessions;
+        pinTabId(state.article.id);
+        syncOpenTabsWithArticles();
+        state.annotationsByLang = {
+          default: [...(state.article.annotationsByLang?.default || [])],
+          en: [...(state.article.annotationsByLang?.en || [])]
+        };
+        state.annSummaryPrompt = state.article.annSummaryPrompt || '';
+        state.overlay = ''; state.mode = 'write';
+        renderOverlay(); renderMain();
+        restoreArticleReadPosition();
+        showToast(`已将《${state.article.title}》移入当前对话文件夹继续修改`);
+      } else showToast(res?.error || '接力失败', 'err');
+      return;
+    }
 
     /* 状态条动作：真实保存重试 / 应急导出 / 跨稿跳转 / 手改冲突处理 / 任务刷新与撤回 */
     if (act === 'retrySave') return scheduleAutoSave(true);
@@ -2599,9 +3034,9 @@
     if (act === 'withdrawStaged') { await clearHostStagedContext(false); return renderMainPreserveScroll(); }
 
     /* 版本安全预览、对比与防丢稿恢复 */
-    if (act === 'previewVersion') {
+    if (act === 'previewVersion' || act === 'previewVersionDiff') {
       state.previewVersionIdx = Number(el.getAttribute('data-idx'));
-      state.versionViewMode = 'preview';
+      state.versionViewMode = act === 'previewVersionDiff' ? 'diff' : 'preview';
       state.overlay = 'versionPreview';
       return renderOverlay();
     }
@@ -2641,7 +3076,14 @@
       return;
     }
     if (act === 'togglePublish') {
-      state.mode = state.mode === 'publish' ? 'write' : 'publish';
+      if (state.mode !== 'publish') {
+        const ok = await flushPendingSave();
+        if (!ok) return;
+        state.mode = 'publish';
+        state.pubChannel = 'studio';
+      } else {
+        state.mode = 'write';
+      }
       state.selPop = null; state.diffPop = null; state.editingBlockIdx = -1; state.overlay = '';
       renderOverlay(); renderBubble(); return renderMain();
     }
@@ -2650,7 +3092,7 @@
 
     if (act === 'setPreviewMode') { state.mode = 'write'; state.rawMode = false; state.overlay = ''; renderOverlay(); return renderMainPreserveScroll(); }
     if (act === 'setRawMode') { state.mode = 'write'; state.rawMode = true; state.editingBlockIdx = -1; state.overlay = ''; renderOverlay(); return renderMain(); }
-    if (act === 'setReadStyle') { state.readStyle = el.getAttribute('data-style') || 'reading'; document.documentElement.setAttribute('data-style', state.readStyle); savePref('style', state.readStyle); return renderOverlay(); }
+    if (act === 'setReadStyle') { state.readStyle = el.getAttribute('data-style') || 'reading'; document.documentElement.setAttribute('data-style', state.readStyle); savePref('style', state.readStyle); renderOverlay(); if (state.mode === 'publish') renderMainPreserveScroll(); return; }
     if (act === 'setHlStyle') { state.hlStyle = el.getAttribute('data-hl') || 'half'; document.documentElement.setAttribute('data-hl', state.hlStyle); savePref('hl', state.hlStyle); renderOverlay(); return renderMainPreserveScroll(); }
     if (act === 'togglePangu') { state.panguEnabled = !state.panguEnabled; savePref('pangu', state.panguEnabled ? '1' : '0'); renderOverlay(); return renderMainPreserveScroll(); }
     if (act === 'applyPanguToDoc') {
@@ -2749,12 +3191,14 @@
     if (act === 'delAnnotation') {
       getAnnotations().splice(Number(el.getAttribute('data-idx')), 1);
       renderMainPreserveScroll();
+      schedulePersistAnnotations();
       scheduleStageSyncIfAttached();
       return;
     }
     if (act === 'clearAnnotations') {
       state.annotationsByLang[state.activeLang === 'en' ? 'en' : 'default'] = [];
       state.annSummaryPrompt = ''; state.annExpanded = false;
+      schedulePersistAnnotations(true);
       await clearHostStagedContext(true);
       renderMainPreserveScroll();
       showToast('已清空批注并同步清理左侧暂存');
@@ -2768,15 +3212,39 @@
       const imgId = el.getAttribute('data-img-id'); if (!imgId) return;
       const cur = getActiveDoc();
       setActiveDocField('markdown', cur.markdown.trim() ? `${cur.markdown.trim()}\n\n![配图](asset://${imgId})` : `![配图](asset://${imgId})`);
-      scheduleAutoSave(); renderMainPreserveScroll(); showToast('已插入正文'); return;
+      scheduleAutoSave(); renderMainPreserveScroll(); showToast('已插入正文末尾'); return;
+    }
+    if (act === 'insertImgAt' || act === 'insertImgAfterBlock') {
+      const imgId = el.getAttribute('data-img-id'); if (!imgId) return;
+      const cur = getActiveDoc();
+      const anchorLine = `![配图](asset://${imgId})`;
+      if (act === 'insertImgAt' && el.getAttribute('data-pos') === 'cover') {
+        const cleaned = cur.markdown.replace(new RegExp(`!\\[[^\\]]*\\]\\(asset://${imgId}\\)\\n*`, 'g'), '').trim();
+        setActiveDocField('markdown', cleaned ? `${anchorLine}\n\n${cleaned}` : anchorLine);
+        scheduleAutoSave(true); renderMainPreserveScroll(); showToast('已设为文首封面图'); return;
+      }
+      const sel = document.getElementById(el.getAttribute('data-select-id') || '');
+      const blockPos = sel ? Number(sel.value) : -1;
+      const blocks = parseBlocksWithLines(cur.markdown).filter((b) => b.type !== 'pagebreak');
+      const targetBlock = blocks[blockPos];
+      if (targetBlock) {
+        const lines = cur.markdown.split('\n');
+        lines.splice(targetBlock.endLine + 1, 0, '', anchorLine);
+        setActiveDocField('markdown', lines.join('\n').replace(/\n{3,}/g, '\n\n'));
+        scheduleAutoSave(true); renderMainPreserveScroll(); showToast(`已插入到第 ${blockPos + 1} 段后`); return;
+      }
+      setActiveDocField('markdown', cur.markdown.trim() ? `${cur.markdown.trim()}\n\n${anchorLine}` : anchorLine);
+      scheduleAutoSave(true); renderMainPreserveScroll(); showToast('已插入正文'); return;
     }
 
     if (act === 'copyFullMarkdown') { const cur = getActiveDoc(); state.overlay = ''; renderOverlay(); return copyText(`# ${cur.title || '未命名文章'}\n\n${cur.markdown}`, '已复制全文 Markdown'); }
     if (act === 'switchLang') {
+      const flushed = await flushPendingSave();
+      if (!flushed) return;
       await clearHostStagedContext(true);
       state.activeLang = el.getAttribute('data-lang') || 'default';
       state.editingBlockIdx = -1; state.selPop = null; state.diffPop = null; renderBubble();
-      scheduleAutoSave(true); return renderMain();
+      scheduleAutoSave(true); renderMain(); restoreArticleReadPosition(); return;
     }
     if (act === 'askTranslateEn' || act === 'askSyncEn') {
       const isSync = act === 'askSyncEn' || Boolean(state.article.translations?.en?.markdown);
@@ -2816,12 +3284,13 @@
     if (act === 'dispatchAttach') return executeDispatch('attach');
     if (act === 'dispatchSend') return executeDispatch('send');
 
-    /* 顶部工作 Tab 管理（关闭 Tab 绝不删文件，永久删除仅在作品库进行） */
+    /* 顶部工作 Tab 管理（切稿前强制落盘防抖手改，关闭 Tab 绝不删文件） */
     if (act === 'newArticle') {
-      clearTimeout(saveDebounce);
+      const flushed = await flushPendingSave();
+      if (!flushed) return;
       await clearHostStagedContext(true);
-      await callServer('clearActiveArticle', {});
-      state.article = normalizeArticle(null);
+      await callServer('clearActiveArticle', { sessionId: state.sessionId });
+      state.article = normalizeArticle({ sessionId: state.sessionId });
       state.activeLang = 'default'; state.annotationsByLang = { default: [], en: [] };
       state.annSummaryPrompt = ''; state.annExpanded = false; state.pendingConflict = null;
       state.saveState = 'saved'; state.lastSavedAt = 0; state.saveError = '';
@@ -2838,13 +3307,17 @@
     if (act === 'closeTab') {
       e.stopPropagation();
       const id = el.getAttribute('data-id') || '';
+      if (state.article.id === id) {
+        const flushed = await flushPendingSave();
+        if (!flushed) return;
+      }
       closeTabId(id);
       if (state.article.id === id) {
         const nextId = state.openTabIds[0];
         if (nextId) return switchToArticleById(nextId);
         await clearHostStagedContext(true);
-        await callServer('clearActiveArticle', {});
-        state.article = normalizeArticle(null); state.activeLang = 'default'; state.annotationsByLang = { default: [], en: [] };
+        await callServer('clearActiveArticle', { sessionId: state.sessionId });
+        state.article = normalizeArticle({ sessionId: state.sessionId }); state.activeLang = 'default'; state.annotationsByLang = { default: [], en: [] };
         state.saveState = 'saved'; state.lastSavedAt = 0; state.saveError = '';
       }
       return renderMain();
@@ -2908,7 +3381,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.4.0' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.5.0' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);

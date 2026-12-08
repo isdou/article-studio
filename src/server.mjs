@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * plugins/article-studio/src/server.mjs
- * Article Studio v3.4.0 标准 MCP App stdio 服务器（信任架构升级 · 原子版本备份恢复 · 精准部分失败透传）
+ * Article Studio v3.5.0 标准 MCP App stdio 服务器（Session 文件夹隔离 · 显性版本与定稿里程碑 · 批注/阅读进度持久化）
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +48,8 @@ export function buildToolDefinitions() {
       inputSchema: {
         type: 'object',
         properties: {
+          sessionId: { type: 'string', description: '推荐：当前对话的 Conversation ID（Session ID），用于按对话文件夹物理隔离多会话并行写作' },
+          sessionTitle: { type: 'string', description: '可选：当前对话文件夹显示名称（如对话主题）' },
           articleId: { type: 'string', description: '可选：明确指定要更新的文章 ID' },
           mode: {
             type: 'string',
@@ -81,7 +83,8 @@ export function buildToolDefinitions() {
       inputSchema: {
         type: 'object',
         properties: {
-          articleId: { type: 'string', description: '可选：目标文章 ID（留空默认当前画布文章）' },
+          sessionId: { type: 'string', description: '推荐：当前对话的 Conversation ID，防止多会话并行写稿串台' },
+          articleId: { type: 'string', description: '可选：目标文章 ID（留空默认当前对话画布文章）' },
           lang: { type: 'string', enum: ['default', 'zh', 'en'], description: '可选：要修改的语种版本' },
           title: { type: 'string', description: '可选：若需同时修改标题则传入' },
           edits: {
@@ -112,6 +115,8 @@ export function buildToolDefinitions() {
       inputSchema: {
         type: 'object',
         properties: {
+          sessionId: { type: 'string', description: '推荐：当前对话的 Conversation ID，确保读取本对话画布文章而非其他并行会话' },
+          articleId: { type: 'string', description: '可选：指定文章 ID' },
           lang: { type: 'string', enum: ['default', 'zh', 'en'], description: '可选：指定读取语种，留空读取当前画布激活语种' }
         },
         additionalProperties: false
@@ -165,7 +170,7 @@ export function createMcpRequestHandler({ engine, appHtmlPath = '' }) {
             capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
             serverInfo: { name: 'article-studio', version: SERVER_VERSION },
             instructions:
-              'Article Studio uses a left-chat + right-canvas workflow. Use open_article_studio (mode="new" for brand-new drafts) for full drafts/translations/images, and prefer patch_article for targeted highlight-annotation revisions so the canvas shows inline micro-diffs.'
+              'Article Studio uses a left-chat + right-canvas workflow organized by Session folders. Always pass the current conversation ID as sessionId in open_article_studio / patch_article / get_current_article so concurrent sessions never collide. Keep chat replies to one concise confirmation line after pushing to the canvas, and report exact applied/unmatched counts when patch_article partially fails.'
           }
         };
       }
@@ -205,9 +210,13 @@ export function createMcpRequestHandler({ engine, appHtmlPath = '' }) {
         if (!toolSet.has(name)) return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${name}` } };
         try {
           let data;
+          const callMeta = params?._meta && typeof params._meta === 'object' ? params._meta : {};
           if (name === 'open_article_studio') {
             data = await engine.handleRequest({
               action: 'bootstrap',
+              _meta: callMeta,
+              sessionId: args.sessionId || '',
+              sessionTitle: args.sessionTitle || '',
               articleId: args.articleId || '',
               mode: args.mode || '',
               title: args.title || '',
@@ -220,6 +229,8 @@ export function createMcpRequestHandler({ engine, appHtmlPath = '' }) {
           } else if (name === 'patch_article') {
             data = await engine.handleRequest({
               action: 'patchArticle',
+              _meta: callMeta,
+              sessionId: args.sessionId || '',
               articleId: args.articleId || '',
               lang: args.lang || '',
               title: args.title || '',
@@ -227,25 +238,39 @@ export function createMcpRequestHandler({ engine, appHtmlPath = '' }) {
               note: args.note || ''
             });
           } else if (name === 'get_current_article') {
-            data = await engine.handleRequest({ action: 'getCurrentArticle', lang: args.lang || '' });
+            data = await engine.handleRequest({
+              action: 'getCurrentArticle',
+              _meta: callMeta,
+              sessionId: args.sessionId || '',
+              articleId: args.articleId || '',
+              lang: args.lang || ''
+            });
           } else {
             const payload = args.payload && typeof args.payload === 'object' ? args.payload : {};
-            data = await engine.handleRequest({ action: args.action, ...payload });
+            data = await engine.handleRequest({ action: args.action, _meta: callMeta, ...payload });
           }
 
           let summary = '';
           if (name === 'open_article_studio') {
+            const latestV = data.pushedArticle?.versions?.length
+              ? data.pushedArticle.versions[data.pushedArticle.versions.length - 1]?.v || data.pushedArticle.versions.length
+              : 1;
             summary = data.pushedArticle
-              ? `已同步到右侧 Article Studio 画布：《${data.pushedArticle.title}》（id=${data.pushedArticle.id}，v${data.pushedArticle.versions?.length || 1}）。`
+              ? `已同步到右侧 Article Studio 画布：《${data.pushedArticle.title}》（id=${data.pushedArticle.id}，v${latestV}）。`
               : `Article Studio 右侧画布已打开（${data.skills?.length || 0} 个本机 Skill，${data.articles?.length || 0} 篇本地作品）。`;
           } else if (name === 'patch_article') {
-            summary = data.ok
-              ? `已完成局部修改（命中 ${data.appliedCount} 处${data.failedEdits?.length ? `，${data.failedEdits.length} 处未匹配` : ''}）并实时刷新画布微 Diff。`
-              : `局部修改失败：${data.error}`;
+            if (data.ok) {
+              const failDetail = data.failedEdits?.length
+                ? `；未匹配 ${data.failedEdits.length} 处：${data.failedEdits.map((f, i) => `(${i + 1})「${String(f.find || '').slice(0, 32)}」`).join('、')}`
+                : '';
+              summary = `已完成局部修改（成功 ${data.appliedCount} 处${failDetail}）并生成新版本微 Diff。`;
+            } else {
+              summary = `局部修改失败：${data.error}`;
+            }
           } else if (name === 'get_current_article') {
             summary = data.article
-              ? `[articleId=${data.article.id} | lang=${data.article.lang}]\n# ${data.article.title}\n\n${data.article.markdown}`
-              : '当前画布暂无文章。';
+              ? `[articleId=${data.article.id} | sessionId=${data.article.sessionId || '-'} | lang=${data.article.lang}]\n# ${data.article.title}\n\n${data.article.markdown}`
+              : '当前对话画布暂无文章。';
           } else {
             summary = JSON.stringify(data);
           }

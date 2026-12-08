@@ -94,7 +94,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.4.0');
+    assert.equal(SERVER_VERSION, '3.5.0');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -555,6 +555,137 @@ test('v3.4.0 partial patch reporting, atomic restoreVersion auto-backup, and hon
     // 5. 空 ID 删除必须诚实返回 ok: false
     const badDel = await engine.handleRequest({ action: 'deleteArticle', id: '' });
     assert.equal(badDel.ok, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('v3.5.0 concurrent Session folder isolation, annotation/scroll persistence, finalized version protection, and cross-session handoff', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v35-session-'));
+  try {
+    const engine = createArticleStudioEngine({ dataDir: tmpDir });
+    const handle = createMcpRequestHandler({ engine });
+
+    // 1. 两个并行 Session 同时起稿，绝不互抢指针
+    const aRes = await handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'open_article_studio',
+        arguments: {
+          sessionId: 'sess-alpha',
+          sessionTitle: '项目 A 复盘',
+          mode: 'new',
+          title: '文章 A',
+          markdown: 'A 的第一段。\n\nA 的第二段。',
+          note: 'A 初稿'
+        }
+      }
+    });
+    const artA = aRes.result.structuredContent.pushedArticle.id;
+
+    const bRes = await handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'open_article_studio',
+        arguments: {
+          sessionId: 'sess-beta',
+          sessionTitle: '项目 B SEO',
+          mode: 'new',
+          title: '文章 B',
+          markdown: 'B 的第一段。\n\nB 的第二段。',
+          note: 'B 初稿'
+        }
+      }
+    });
+    const artB = bRes.result.structuredContent.pushedArticle.id;
+    assert.notEqual(artA, artB);
+
+    // 2. 在 Session B 刚推完稿后，Session A 不传 articleId 仅凭 sessionId 调用 get_current_article 和 patch_article，必须精确命中文章 A！
+    const curA = await handle({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'get_current_article', arguments: { sessionId: 'sess-alpha' } }
+    });
+    assert.equal(curA.result.structuredContent.article.id, artA);
+    assert.equal(curA.result.structuredContent.article.title, '文章 A');
+
+    const patchA = await handle({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'patch_article',
+        arguments: {
+          sessionId: 'sess-alpha',
+          edits: [{ find: 'A 的第一段。', replace: 'A 的精修第一段。' }],
+          note: 'A 局部修改'
+        }
+      }
+    });
+    assert.equal(patchA.result.structuredContent.ok, true);
+    assert.equal(patchA.result.structuredContent.pushedArticle.id, artA);
+    assert.ok(patchA.result.structuredContent.pushedArticle.markdown.includes('A 的精修第一段。'));
+
+    // 确认文章 B 纹丝不动
+    const curB = await handle({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'get_current_article', arguments: { sessionId: 'sess-beta' } }
+    });
+    assert.equal(curB.result.structuredContent.article.id, artB);
+    assert.equal(curB.result.structuredContent.article.markdown, 'B 的第一段。\n\nB 的第二段。');
+
+    // 3. 持久化未发送批注与阅读滚动位置
+    const annSave = await engine.handleRequest({
+      action: 'saveAnnotations',
+      articleId: artA,
+      sessionId: 'sess-alpha',
+      annotationsByLang: { default: [{ id: 'ann_1', quote: 'A 的第二段。', comment: '说具体点' }], en: [] },
+      annSummaryPrompt: '保持克制口吻'
+    });
+    assert.equal(annSave.ok, true);
+
+    const posSave = await engine.handleRequest({
+      action: 'saveReadPosition',
+      articleId: artA,
+      lang: 'default',
+      scrollTop: 420
+    });
+    assert.equal(posSave.ok, true);
+
+    const reloadedA = await engine.handleRequest({ action: 'loadArticle', id: artA, sessionId: 'sess-alpha' });
+    assert.equal(reloadedA.article.annotationsByLang.default.length, 1);
+    assert.equal(reloadedA.article.annSummaryPrompt, '保持克制口吻');
+    assert.equal(reloadedA.article.readPositions.default, 420);
+
+    // 4. 标记 v2 为定稿里程碑，随后再连续新增 22 版，定稿里程碑 v2 必须被永久保护不被挤出
+    const fin = await engine.handleRequest({ action: 'finalizeArticle', articleId: artA, docTheme: 'reading' });
+    assert.equal(fin.ok, true);
+    const finV = fin.finalizedVersion;
+    assert.ok(finV >= 2);
+    for (let i = 1; i <= 22; i++) {
+      await engine.handleRequest({
+        action: 'saveArticle',
+        sessionId: 'sess-alpha',
+        article: { id: artA, title: '文章 A', markdown: `后续迭代内容 ${i}` },
+        pushVersion: true,
+        versionNote: `迭代 ${i}`
+      });
+    }
+    const afterMany = await engine.handleRequest({ action: 'loadArticle', id: artA, sessionId: 'sess-alpha' });
+    assert.ok(afterMany.article.versions.some((v) => v.v === finV));
+
+    // 5. 跨对话接力：把文章 A 移入新会话 sess-gamma，sess-gamma 立即可读
+    const handoff = await engine.handleRequest({ action: 'attachToSession', articleId: artA, sessionId: 'sess-gamma' });
+    assert.equal(handoff.ok, true);
+    const curGamma = await engine.handleRequest({ action: 'getCurrentArticle', sessionId: 'sess-gamma' });
+    assert.equal(curGamma.article.id, artA);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
