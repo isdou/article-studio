@@ -1135,6 +1135,7 @@
     });
     if (res && res.ok === true && res.article) {
       state.article.id = res.article.id;
+      if (res.article.updatedAt) state.article.updatedAt = res.article.updatedAt;
       if (res.article.sessionId) state.article.sessionId = res.article.sessionId;
       if (res.article.channels) state.article.channels = res.article.channels;
       if (res.article.versions) state.article.versions = res.article.versions;
@@ -2485,7 +2486,7 @@
           </div>
           <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--fg-3);">
-              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.2')}</span>
+              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.3')}</span>
               <span>${state.updateInfo?.status === 'updated'
                 ? `已装 v${esc(state.updateInfo.latestVersion)}`
                 : state.updateInfo?.status === 'available'
@@ -3094,7 +3095,7 @@
       return;
     }
     if (act === 'checkUpdateNow') {
-      state.updateInfo = Object.assign({ currentVersion: '3.6.2', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
+      state.updateInfo = Object.assign({ currentVersion: '3.6.3', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
       renderOverlay();
       const res = await callServer('checkUpdate', { force: true });
       if (res && res.updateInfo) state.updateInfo = res.updateInfo;
@@ -3102,7 +3103,7 @@
       if (res && res.ok) {
         if (res.updated) showToast(`已自动更新至 v${res.updateInfo.latestVersion}，重开画布即可生效`);
         else if (res.hasUpdate) showToast(`发现新版 v${res.updateInfo.latestVersion}`);
-        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.2'}`);
+        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.3'}`);
       } else {
         showToast(res?.error || '检查更新失败，请稍后重试', 'err');
       }
@@ -3465,10 +3466,44 @@
     }
   });
 
+  /* 实时变更同步心跳：解决 patch_article 等异名工具结果不自动路由到 aux_pane 的宿主限制 */
+  let liveSyncTimer = null;
+  let liveSyncBusy = false;
+  function scheduleLiveSync() {
+    clearTimeout(liveSyncTimer);
+    if (!connected) return;
+    const isRunning = Object.values(state.jobsByArticle || {}).some((j) => j && j.status === 'running');
+    const delay = isRunning ? 1200 : 3500;
+    liveSyncTimer = setTimeout(async () => {
+      if (!connected || liveSyncBusy || document.visibilityState === 'hidden') return scheduleLiveSync();
+      // 用户正在保存或编辑中跳过本次，避免打扰
+      if (state.saveState === 'saving' || state.saveState === 'dirty' || state.editingBlockIdx >= 0) return scheduleLiveSync();
+      liveSyncBusy = true;
+      try {
+        const res = await callServer('pollSync', {
+          articleId: state.article.id || '',
+          sessionId: state.sessionId || state.article.sessionId || '',
+          knownUpdatedAt: Number(state.article.updatedAt || 0)
+        });
+        if (res && res.ok) {
+          if (res.updateInfo && (!state.updateInfo || res.updateInfo.status !== state.updateInfo.status || res.updateInfo.latestVersion !== state.updateInfo.latestVersion)) {
+            state.updateInfo = res.updateInfo;
+            renderMainPreserveScroll();
+          }
+          if (res.changed && res.pushedArticle) {
+            hydrateBootstrap(res);
+          }
+        }
+      } catch {}
+      liveSyncBusy = false;
+      scheduleLiveSync();
+    }, delay);
+  }
+
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.2' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.3' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);
@@ -3477,6 +3512,7 @@
       const bootRes = await callServer('bootstrap', { force: false });
       if (bootRes && bootRes.ok) hydrateBootstrap(bootRes);
       else { state.bootstrapped = true; state.saveState = 'error'; state.saveError = bootRes?.error || '初始化加载失败'; renderMain(); }
+      scheduleLiveSync();
     } catch {
       state.bootstrapped = true;
       state.saveState = 'error';

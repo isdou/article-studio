@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * plugins/article-studio/src/server.mjs
- * Article Studio v3.6.2 标准 MCP App stdio 服务器（默认写稿联动规则 · 自动静默更新 · Session 文件夹隔离）
+ * Article Studio v3.6.3 标准 MCP App stdio 服务器（实时变更同步 · 默认写稿规则 · 自动静默更新）
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,7 +36,6 @@ export function buildToolDefinitions() {
       ]
     }
   };
-  const PATCH_UI_META = { ui: { resourceUri: APP_URI } };
   const APP_ONLY_META = { ui: { visibility: ['app'] } };
 
   return [
@@ -104,8 +103,7 @@ export function buildToolDefinitions() {
         },
         required: ['edits'],
         additionalProperties: false
-      },
-      _meta: PATCH_UI_META
+      }
     },
     {
       name: 'get_current_article',

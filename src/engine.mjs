@@ -23,7 +23,7 @@ import {
 } from './updater.mjs';
 
 const ENGINE_PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const SERVER_VERSION = '3.6.2';
+export const SERVER_VERSION = '3.6.3';
 
 /**
  * 盘古之白：在中日韩汉字与英文/数字之间自动插入 1 个半角空格
@@ -911,20 +911,21 @@ export function createArticleStudioEngine({
     const annotationsByLang = sanitizeAnnotationsByLang(doc.annotationsByLang);
     const readPositions = sanitizeReadPositions(doc.readPositions);
 
-    return {
-      ...doc,
-      sessionId: normalizeSessionId(doc.sessionId || ''),
-      sessionTitle: String(doc.sessionTitle || '').trim(),
-      finalizedVersion: doc.finalizedVersion ? Number(doc.finalizedVersion) : null,
-      docTheme: String(doc.docTheme || '').trim(),
-      annotationsByLang,
-      annSummaryPrompt: String(doc.annSummaryPrompt || ''),
-      readPositions,
-      images,
-      translations,
-      channels,
-      lastDiffs
-    };
+      return {
+        ...doc,
+        sessionId: normalizeSessionId(doc.sessionId || ''),
+        sessionTitle: String(doc.sessionTitle || '').trim(),
+        finalizedVersion: doc.finalizedVersion ? Number(doc.finalizedVersion) : null,
+        docTheme: String(doc.docTheme || '').trim(),
+        annotationsByLang,
+        annSummaryPrompt: String(doc.annSummaryPrompt || ''),
+        readPositions,
+        lastPatchMeta: doc.lastPatchMeta && typeof doc.lastPatchMeta === 'object' ? doc.lastPatchMeta : null,
+        images,
+        translations,
+        channels,
+        lastDiffs
+      };
   }
 
   function makeIndexEntry(doc) {
@@ -1276,6 +1277,18 @@ export function createArticleStudioEngine({
         }
       );
 
+      // 将本次局部修改元数据落盘，确保右侧轮询同步时也能 100% 精准按条核销批注与提示未匹配项
+      const patchMeta = {
+        at: record.updatedAt || Date.now(),
+        isPatch: true,
+        appliedCount: appliedDiffs.length,
+        appliedDiffs,
+        failedEdits,
+        note: String(req?.note || `已精准修改 ${appliedDiffs.length} 处`)
+      };
+      record.lastPatchMeta = patchMeta;
+      writeJsonAtomic(path.join(articlesDir, `${existing.id}.json`), record);
+
       const allArticles = listArticles();
       return {
         ok: true,
@@ -1287,7 +1300,45 @@ export function createArticleStudioEngine({
         failedEdits,
         pushedArticle: hydrateArticleForClient(record),
         articles: allArticles,
-        note: String(req?.note || `已精准修改 ${appliedDiffs.length} 处`)
+        note: patchMeta.note
+      };
+    }
+
+    if (action === 'pollSync') {
+      const cfg = loadConfig();
+      const sid = resolveSessionId(req);
+      const curId = String(req?.articleId || '').trim();
+      const knownUpdatedAt = Number(req?.knownUpdatedAt || 0);
+      const sessionActiveId = sid ? String(cfg.activeArticleBySession?.[sid] || '').trim() : String(cfg.activeArticleId || '').trim();
+      const targetId = sessionActiveId || curId;
+      if (!targetId) {
+        return { ok: true, changed: false, updateInfo: getUpdateSnapshot(cfg) };
+      }
+      const doc = readArticleRawById(targetId);
+      if (!doc) {
+        return { ok: true, changed: false, updateInfo: getUpdateSnapshot(cfg) };
+      }
+      const isSwitchedNewDoc = Boolean(curId && doc.id !== curId && (doc.updatedAt || 0) > knownUpdatedAt);
+      const isUpdatedSameDoc = (!curId || doc.id === curId) && (doc.updatedAt || 0) > knownUpdatedAt;
+      if (!isSwitchedNewDoc && !isUpdatedSameDoc) {
+        return { ok: true, changed: false, updateInfo: getUpdateSnapshot(cfg) };
+      }
+      const hydrated = hydrateArticleForClient(doc);
+      const patchMeta = doc.lastPatchMeta && doc.lastPatchMeta.at >= knownUpdatedAt ? doc.lastPatchMeta : null;
+      const allArticles = listArticles();
+      return {
+        ok: true,
+        changed: true,
+        sessionId: doc.sessionId || sid || '',
+        sessions: listSessions(cfg, allArticles),
+        articles: allArticles,
+        pushedArticle: hydrated,
+        isPatch: Boolean(patchMeta?.isPatch),
+        appliedCount: patchMeta?.appliedCount ?? (hydrated.lastDiffs || []).length,
+        appliedDiffs: patchMeta?.appliedDiffs || hydrated.lastDiffs || [],
+        failedEdits: patchMeta?.failedEdits || [],
+        note: patchMeta?.note || (doc.versions?.[doc.versions.length - 1]?.note || '画布已更新'),
+        updateInfo: getUpdateSnapshot(cfg)
       };
     }
 

@@ -96,7 +96,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.6.2');
+    assert.equal(SERVER_VERSION, '3.6.3');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -107,7 +107,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const openTool = listed.result.tools.find((t) => t.name === 'open_article_studio');
     const patchTool = listed.result.tools.find((t) => t.name === 'patch_article');
     assert.equal(openTool._meta.ui.resourceUri, 'ui://article-studio/app.html');
-    assert.equal(patchTool._meta.ui.resourceUri, 'ui://article-studio/app.html');
+    assert.equal(patchTool._meta, undefined);
 
     // 1. 创建第一篇文章
     const a1 = await handle({
@@ -815,5 +815,58 @@ test('dist/app.html sends ui/message with SEP-1865 content array (regression gua
   assert.ok(calls.length >= 2);
   for (const callArg of calls) {
     assert.match(callArg, /content:\s*\[/, `ui/message content must be an array, got: ${callArg}`);
+  }
+});
+
+test('v3.6.3 pollSync detects patch_article changes with full lastPatchMeta and returns changed:false when idle', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v363-poll-'));
+  try {
+    const engine = createArticleStudioEngine({ dataDir: tmpDir });
+    const created = await engine.handleRequest({
+      action: 'bootstrap',
+      sessionId: 'sess-live',
+      mode: 'new',
+      title: '实时同步测试',
+      markdown: '旧句子一。\n\n旧句子二。'
+    });
+    const art = created.pushedArticle;
+
+    const noChange = await engine.handleRequest({
+      action: 'pollSync',
+      sessionId: 'sess-live',
+      articleId: art.id,
+      knownUpdatedAt: art.updatedAt
+    });
+    assert.equal(noChange.ok, true);
+    assert.equal(noChange.changed, false);
+
+    // 模拟 5ms 后左侧调用 patchArticle
+    await new Promise((r) => setTimeout(r, 10));
+    const patched = await engine.handleRequest({
+      action: 'patchArticle',
+      sessionId: 'sess-live',
+      articleId: art.id,
+      edits: [
+        { find: '旧句子一。', replace: '新句子一。' },
+        { find: '不存在的句子', replace: '不应命中' }
+      ],
+      note: '同步测 1 处'
+    });
+    assert.equal(patched.ok, true);
+
+    const synced = await engine.handleRequest({
+      action: 'pollSync',
+      sessionId: 'sess-live',
+      articleId: art.id,
+      knownUpdatedAt: art.updatedAt
+    });
+    assert.equal(synced.ok, true);
+    assert.equal(synced.changed, true);
+    assert.equal(synced.isPatch, true);
+    assert.equal(synced.appliedCount, 1);
+    assert.equal(synced.failedEdits.length, 1);
+    assert.ok(synced.pushedArticle.markdown.includes('新句子一。'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
