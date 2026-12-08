@@ -96,7 +96,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.6.1');
+    assert.equal(SERVER_VERSION, '3.6.2');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -806,5 +806,14 @@ test('v3.6.0 auto-updater compares semver, falls back across mirrors, safely ins
     assert.equal(JSON.parse(fs.readFileSync(path.join(devDir, 'plugin.json'), 'utf8')).version, '3.6.0');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('dist/app.html sends ui/message with SEP-1865 content array (regression guard)', () => {
+  const html = fs.readFileSync(new URL('../dist/app.html', import.meta.url), 'utf8');
+  const calls = [...html.matchAll(/postRpc\('ui\/message',\s*([^\n]+)\)/g)].map((m) => m[1]);
+  assert.ok(calls.length >= 2);
+  for (const callArg of calls) {
+    assert.match(callArg, /content:\s*\[/, `ui/message content must be an array, got: ${callArg}`);
   }
 });

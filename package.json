@@ -1,6 +1,6 @@
 {
   "name": "article-studio",
-  "version": "3.6.1",
+  "version": "3.6.2",
   "description": "Folio 书卷美学 × 左聊右活页纸写作工作台 — 专为 Google Antigravity 打造的沉浸阅读、双击原地微调、毛玻璃划线批注、单条微 Diff 撤回与多平台发布 MCP App 插件（零外部依赖）",
   "license": "MIT",
   "author": {

@@ -1711,7 +1711,7 @@
       setJob(targetKey, { status: 'running', label: job.pendingLabel || '左侧处理中', startedAt: Date.now(), localEditedAfterSend: false, error: '' });
       renderMainPreserveScroll();
       try {
-        await postRpc('ui/message', { role: 'user', content: { type: 'text', text: fullPrompt } });
+        await postRpc('ui/message', { role: 'user', content: [{ type: 'text', text: fullPrompt }] });
         showToast('已发给左侧处理');
       } catch (err) {
         setJob(targetKey, { status: 'failed', error: (err && err.message) || '发送失败' });
@@ -2485,7 +2485,7 @@
           </div>
           <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--fg-3);">
-              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.1')}</span>
+              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.2')}</span>
               <span>${state.updateInfo?.status === 'updated'
                 ? `已装 v${esc(state.updateInfo.latestVersion)}`
                 : state.updateInfo?.status === 'available'
@@ -2704,7 +2704,7 @@
     setJob(targetKey, { status: 'running', label: `左侧正在修改这 ${anns.length} 处`, startedAt: Date.now(), localEditedAfterSend: false, error: '' });
     renderMainPreserveScroll();
     try {
-      await postRpc('ui/message', { role: 'user', content: { type: 'text', text: msg } });
+      await postRpc('ui/message', { role: 'user', content: [{ type: 'text', text: msg }] });
       if (state.annAttachedToChat) await clearHostStagedContext(true);
       renderMainPreserveScroll();
       showToast('已发给左侧修改');
@@ -3094,7 +3094,7 @@
       return;
     }
     if (act === 'checkUpdateNow') {
-      state.updateInfo = Object.assign({ currentVersion: '3.6.1', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
+      state.updateInfo = Object.assign({ currentVersion: '3.6.2', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
       renderOverlay();
       const res = await callServer('checkUpdate', { force: true });
       if (res && res.updateInfo) state.updateInfo = res.updateInfo;
@@ -3102,7 +3102,7 @@
       if (res && res.ok) {
         if (res.updated) showToast(`已自动更新至 v${res.updateInfo.latestVersion}，重开画布即可生效`);
         else if (res.hasUpdate) showToast(`发现新版 v${res.updateInfo.latestVersion}`);
-        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.1'}`);
+        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.2'}`);
       } else {
         showToast(res?.error || '检查更新失败，请稍后重试', 'err');
       }
@@ -3468,7 +3468,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.1' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.2' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);
