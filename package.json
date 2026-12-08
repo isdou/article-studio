@@ -1,7 +1,7 @@
 {
   "name": "article-studio",
-  "version": "2.0.0",
-  "description": "左聊右画布写作工作台 — 专为 Google Antigravity 打造的独立写作、划线批注、双语互译与多平台排版 MCP App 插件（零外部依赖）",
+  "version": "2.1.0",
+  "description": "左聊右画布写作工作台 — 专为 Google Antigravity 打造的独立写作、划线批注、局部微 Diff、双语互译与多平台排版 MCP App 插件（零外部依赖）",
   "license": "MIT",
   "author": {
     "name": "isdou",

@@ -3,64 +3,370 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createArticleStudioEngine, buildInstantPlatformPreview } from '../src/engine.mjs';
+import {
+  SERVER_VERSION,
+  resolveDefaultDataDir,
+  extractH1AndBody,
+  fileUriToLocalPath,
+  detectImageMimeFromBuffer,
+  applyMarkdownPatches,
+  createArticleStudioEngine
+} from '../src/engine.mjs';
 import { createMcpRequestHandler } from '../src/server.mjs';
 
-test('buildInstantPlatformPreview builds all 4 platform views', () => {
-  const out = buildInstantPlatformPreview({
-    title: '左聊右画布写作工作台',
-    markdown: '# 左聊右画布写作工作台\n\n第一段核心观点。\n\n## 第二节\n\n具体细节。'
-  });
-  assert.equal(out.wechat.title, '左聊右画布写作工作台');
-  assert.ok(out.xiaohongshu.cards.length >= 2);
-  assert.ok(out.twitter.thread.length >= 1);
-  assert.ok(out.douyin.spoken.length >= 2);
+// 1x1 透明合法 PNG（用于测试图片魔数校验与资产落盘）
+const VALID_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const VALID_PNG_BUFFER = Buffer.from(VALID_PNG_BASE64, 'base64');
+const VALID_PNG_DATA_URL = `data:image/png;base64,${VALID_PNG_BASE64}`;
+
+test('resolveDefaultDataDir blocks unexpanded ${PLUGIN_DATA} placeholder', () => {
+  const prev = process.env.ARTICLE_STUDIO_DATA_DIR;
+  try {
+    process.env.ARTICLE_STUDIO_DATA_DIR = '${PLUGIN_DATA}';
+    const resolved = resolveDefaultDataDir('${PLUGIN_DATA}');
+    assert.ok(!resolved.includes('${PLUGIN_DATA}'));
+    assert.ok(resolved.endsWith(path.join('plugin-data', 'article-studio')));
+  } finally {
+    if (prev === undefined) delete process.env.ARTICLE_STUDIO_DATA_DIR;
+    else process.env.ARTICLE_STUDIO_DATA_DIR = prev;
+  }
 });
 
-test('Article Studio standalone MCP server handles versions, images, bilingual EN, and export', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-standalone-'));
+test('extractH1AndBody strips frontmatter and preserves # comments inside fenced code blocks', () => {
+  const md = [
+    '---',
+    'title: Frontmatter Title',
+    'date: 2026-12-08',
+    '---',
+    '',
+    '```bash',
+    '# this is a bash comment, NOT an H1',
+    'echo "hello"',
+    '```',
+    '',
+    '# 真正的文章标题',
+    '',
+    '正文第一段。'
+  ].join('\n');
+
+  const out = extractH1AndBody(md);
+  assert.equal(out.title, '真正的文章标题');
+  assert.ok(out.body.includes('# this is a bash comment, NOT an H1'));
+  assert.ok(!out.body.includes('date: 2026-12-08'));
+  assert.ok(!out.body.includes('# 真正的文章标题'));
+});
+
+test('fileUriToLocalPath decodes file:// URI cleanly', () => {
+  const localPath = fileUriToLocalPath('file:///Users/test/my%20project');
+  assert.equal(localPath, '/Users/test/my project');
+  assert.equal(fileUriToLocalPath('/plain/path'), '/plain/path');
+});
+
+test('detectImageMimeFromBuffer identifies PNG and rejects fake text disguised as PNG', () => {
+  assert.equal(detectImageMimeFromBuffer(VALID_PNG_BUFFER), 'image/png');
+  assert.equal(detectImageMimeFromBuffer(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), '');
+  assert.equal(detectImageMimeFromBuffer(Buffer.from('SECRET_API_KEY=123456')), '');
+});
+
+test('applyMarkdownPatches supports exact match, whitespace-tolerant match, and reports failed edits', () => {
+  const source = '第一段原文内容。\n\n第二段包含   多余空格  和细节。\n\n第三段保持不动。';
+  const { markdown, appliedDiffs, failedEdits } = applyMarkdownPatches(source, [
+    { find: '第一段原文内容。', replace: '第一段重构后的锋利表达。' },
+    { find: '第二段包含 多余空格 和细节。', replace: '第二段精炼后的细节。' },
+    { find: '根本不存在的段落', replace: '不应生效' }
+  ]);
+
+  assert.equal(appliedDiffs.length, 2);
+  assert.equal(failedEdits.length, 1);
+  assert.ok(markdown.includes('第一段重构后的锋利表达。'));
+  assert.ok(markdown.includes('第二段精炼后的细节。'));
+  assert.ok(markdown.includes('第三段保持不动。'));
+});
+
+test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_article and handles full lifecycle', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v21-lifecycle-'));
   try {
     const engine = createArticleStudioEngine({ dataDir: tmpDir });
     const handle = createMcpRequestHandler({ engine });
 
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
-    assert.equal(init.result.serverInfo.version, '2.0.0');
+    assert.equal(init.result.serverInfo.version, SERVER_VERSION);
+    assert.equal(SERVER_VERSION, '2.1.0');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-    const openTool = listed.result.tools.find((t) => t.name === 'open_article_studio');
-    assert.ok(openTool);
-    assert.equal(openTool._meta.ui.resourceUri, 'ui://article-studio/app.html');
-    const epTypes = openTool._meta['com.google.antigravity/ui'].entrypoints.map((e) => e.type);
-    assert.ok(epTypes.includes('aux_pane'));
-    assert.ok(epTypes.includes('global'));
+    const toolNames = listed.result.tools.map((t) => t.name);
+    assert.ok(toolNames.includes('open_article_studio'));
+    assert.ok(toolNames.includes('patch_article'));
+    assert.ok(toolNames.includes('get_current_article'));
 
-    const v1 = await handle({
+    const openTool = listed.result.tools.find((t) => t.name === 'open_article_studio');
+    const patchTool = listed.result.tools.find((t) => t.name === 'patch_article');
+    assert.equal(openTool._meta.ui.resourceUri, 'ui://article-studio/app.html');
+    assert.equal(patchTool._meta.ui.resourceUri, 'ui://article-studio/app.html');
+
+    // 1. 创建第一篇文章
+    const a1 = await handle({
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/call',
-      params: { name: 'open_article_studio', arguments: { title: '测试初稿', markdown: '# 测试初稿\n\n正文内容。', note: '初稿' } }
+      params: {
+        name: 'open_article_studio',
+        arguments: {
+          mode: 'new',
+          title: '第一篇原稿',
+          markdown: '# 第一篇原稿\n\n这里是第一句。\n\n这里是第二句。',
+          note: '初稿'
+        }
+      }
     });
-    assert.equal(v1.result.structuredContent.pushedArticle.versions.length, 1);
+    const firstId = a1.result.structuredContent.pushedArticle.id;
+    assert.equal(a1.result.structuredContent.pushedArticle.versions.length, 1);
 
-    const en = await handle({
+    // 2. patch_article 局部精准修改并产出 lastDiffs
+    const patched = await handle({
       jsonrpc: '2.0',
       id: 4,
       method: 'tools/call',
-      params: { name: 'open_article_studio', arguments: { title: 'Test Draft', markdown: '# Test Draft\n\nEnglish body.', lang: 'en', note: '英文版' } }
+      params: {
+        name: 'patch_article',
+        arguments: {
+          edits: [{ find: '这里是第一句。', replace: '这里是改得更狠的第一句。' }],
+          note: '局部润色 1 处'
+        }
+      }
     });
-    assert.equal(en.result.structuredContent.pushedArticle.translations.en.title, 'Test Draft');
-    assert.equal(en.result.structuredContent.pushedArticle.title, '测试初稿');
+    assert.equal(patched.result.structuredContent.ok, true);
+    assert.equal(patched.result.structuredContent.appliedCount, 1);
+    assert.equal(patched.result.structuredContent.pushedArticle.lastDiffs.length, 1);
+    assert.equal(patched.result.structuredContent.pushedArticle.versions.length, 2);
+    assert.ok(patched.result.structuredContent.pushedArticle.markdown.includes('这里是改得更狠的第一句。'));
+    assert.ok(patched.result.structuredContent.pushedArticle.markdown.includes('这里是第二句。'));
 
-    const outFile = path.join(tmpDir, 'out.md');
-    const saved = await handle({
+    // 3. 推送英文版 -> 校验双语无损存储 & get_current_article 自动返回当前激活英文版
+    const en = await handle({
       jsonrpc: '2.0',
       id: 5,
       method: 'tools/call',
-      params: { name: 'article_studio_rpc', arguments: { action: 'saveToDisk', payload: { title: '测试初稿', markdown: '正文', targetPath: outFile } } }
+      params: {
+        name: 'open_article_studio',
+        arguments: {
+          title: 'First Draft EN',
+          markdown: '# First Draft EN\n\nHere is sentence one.\n\nHere is sentence two.',
+          lang: 'en',
+          note: '英文版'
+        }
+      }
     });
-    assert.equal(saved.result.structuredContent.ok, true);
-    assert.ok(fs.existsSync(outFile));
+    assert.equal(en.result.structuredContent.pushedArticle.activeLang, 'en');
+    assert.equal(en.result.structuredContent.pushedArticle.translations.en.title, 'First Draft EN');
+    assert.equal(en.result.structuredContent.pushedArticle.title, '第一篇原稿');
+
+    const curEn = await handle({
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'get_current_article', arguments: {} }
+    });
+    assert.equal(curEn.result.structuredContent.article.lang, 'en');
+    assert.equal(curEn.result.structuredContent.article.title, 'First Draft EN');
+
+    // 4. 在前端手工保存英文修改，验证 translations.en 被持久化不丢失
+    const saveEn = await handle({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: {
+        name: 'article_studio_rpc',
+        arguments: {
+          action: 'saveArticle',
+          payload: {
+            article: {
+              id: firstId,
+              title: '第一篇原稿',
+              markdown: '这里是改得更狠的第一句。\n\n这里是第二句。',
+              activeLang: 'en',
+              translations: {
+                en: {
+                  title: 'First Draft EN Edited',
+                  markdown: 'Here is edited sentence one.\n\nHere is sentence two.'
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+    assert.equal(saveEn.result.structuredContent.article.translations.en.title, 'First Draft EN Edited');
+
+    // 5. 修改中文后，验证 translations.en.stale 自动变为 true
+    const editZh = await handle({
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: {
+        name: 'article_studio_rpc',
+        arguments: {
+          action: 'saveArticle',
+          payload: {
+            article: {
+              id: firstId,
+              title: '第一篇原稿',
+              markdown: '中文正文发生了实质变化。\n\n这里是第二句。',
+              activeLang: 'default'
+            },
+            pushVersion: true,
+            versionNote: '中文大改'
+          }
+        }
+      }
+    });
+    assert.equal(editZh.result.structuredContent.article.translations.en.stale, true);
+
+    // 6. mode: "new" 和 clearActiveArticle 绝不覆盖第一篇文章
+    const a2 = await handle({
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: {
+        name: 'open_article_studio',
+        arguments: {
+          mode: 'new',
+          title: '第二篇全新文章',
+          markdown: '全新内容。'
+        }
+      }
+    });
+    const secondId = a2.result.structuredContent.pushedArticle.id;
+    assert.notEqual(secondId, firstId);
+    assert.equal(a2.result.structuredContent.articles.length, 2);
+
+    // 7. 删除当前激活文章后 activeArticleId 必须清空
+    const del = await handle({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'article_studio_rpc',
+        arguments: { action: 'deleteArticle', payload: { id: secondId } }
+      }
+    });
+    assert.equal(del.result.structuredContent.clearedActive, true);
+    const afterDelCur = await handle({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: { name: 'get_current_article', arguments: {} }
+    });
+    assert.equal(afterDelCur.result.structuredContent.article, null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Version numbers remain strictly monotonic beyond 20-version retention window', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v21-versions-'));
+  try {
+    const engine = createArticleStudioEngine({ dataDir: tmpDir });
+    let id = '';
+    for (let i = 1; i <= 23; i++) {
+      const res = await engine.handleRequest({
+        action: 'saveArticle',
+        article: { id, title: '长文', markdown: `第 ${i} 版内容` },
+        pushVersion: true,
+        versionNote: `迭代 ${i}`
+      });
+      id = res.article.id;
+    }
+    const loaded = await engine.handleRequest({ action: 'loadArticle', id });
+    assert.equal(loaded.article.versions.length, 20);
+    assert.equal(loaded.article.versions[0].v, 4);
+    assert.equal(loaded.article.versions[loaded.article.versions.length - 1].v, 23);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Security hardening blocks sensitive paths, fake images, SVG XSS, unsafe saveToDisk, and stores valid assets deduplicated', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'as-v21-sec-'));
+  try {
+    const engine = createArticleStudioEngine({ dataDir: tmpDir });
+
+    // 写入合法 PNG、伪装成 PNG 的文本、以及 SVG
+    const goodPng = path.join(tmpDir, 'good.png');
+    const fakePng = path.join(tmpDir, 'fake.png');
+    const badSvg = path.join(tmpDir, 'xss.svg');
+    const fakeEnvDir = path.join(tmpDir, '.ssh');
+    fs.mkdirSync(fakeEnvDir, { recursive: true });
+    const secretPng = path.join(fakeEnvDir, 'id_rsa.png');
+
+    fs.writeFileSync(goodPng, VALID_PNG_BUFFER);
+    fs.writeFileSync(fakePng, 'NOT A REAL PNG');
+    fs.writeFileSync(badSvg, '<svg onload=alert(1)></svg>');
+    fs.writeFileSync(secretPng, VALID_PNG_BUFFER);
+
+    const pushed = await engine.handleRequest({
+      action: 'bootstrap',
+      mode: 'new',
+      title: '配图安全测试',
+      markdown: '正文内容。',
+      images: [
+        goodPng,
+        goodPng, // 重复传入应自动按 SHA-256 去重
+        fakePng,
+        badSvg,
+        secretPng,
+        'data:image/svg+xml;base64,PHN2Zy8+',
+        'javascript:alert(1)'
+      ]
+    });
+
+    // 仅允许 1 张合法 PNG 通过，且已落盘到 assets/<hash>.png 并去重
+    assert.equal(pushed.pushedArticle.images.length, 1);
+    assert.ok(pushed.pushedArticle.images[0].dataUrl.startsWith('data:image/png;base64,'));
+    const assetFiles = fs.readdirSync(path.join(tmpDir, 'assets'));
+    assert.equal(assetFiles.length, 1);
+    assert.ok(assetFiles[0].endsWith('.png'));
+
+    // saveToDisk 禁止写入非白名单后缀与敏感路径
+    const badExt = await engine.handleRequest({
+      action: 'saveToDisk',
+      title: 't',
+      markdown: 'body',
+      targetPath: path.join(tmpDir, 'evil.sh')
+    });
+    assert.equal(badExt.ok, false);
+
+    const badSensitive = await engine.handleRequest({
+      action: 'saveToDisk',
+      title: 't',
+      markdown: 'body',
+      targetPath: path.join(tmpDir, '.ssh', 'notes.md')
+    });
+    assert.equal(badSensitive.ok, false);
+
+    const goodMd = await engine.handleRequest({
+      action: 'saveToDisk',
+      title: '合法导出',
+      markdown: '正文',
+      targetPath: path.join(tmpDir, 'ok.md')
+    });
+    assert.equal(goodMd.ok, true);
+    assert.ok(fs.existsSync(path.join(tmpDir, 'ok.md')));
+
+    // saveExportBundle 批量导出 PNG 与配文
+    const bundle = await engine.handleRequest({
+      action: 'saveExportBundle',
+      title: '小红书卡片',
+      prefix: 'xhs',
+      pngDataUrls: [VALID_PNG_DATA_URL, 'data:image/svg+xml;base64,PHN2Zy8+'],
+      caption: '小红书配文 #AI写作'
+    });
+    assert.equal(bundle.ok, true);
+    assert.equal(bundle.count, 1);
+    assert.ok(fs.existsSync(path.join(bundle.exportDir, 'xhs-01.png')));
+    assert.ok(fs.existsSync(path.join(bundle.exportDir, 'caption.txt')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

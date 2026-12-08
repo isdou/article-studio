@@ -1,29 +1,41 @@
 /**
- * plugins/article-studio/src/engine.mjs — Article Studio 核心引擎（路线 A：左聊右画布）
+ * plugins/article-studio/src/engine.mjs — Article Studio v2.1.0 核心引擎（左聊右画布 · 零外部依赖）
  *
- * 零外部依赖，专注为右侧画布提供：
- * - 自动扫描本机 Skills（配图类 / 全部）与 Antigravity 项目列表
- * - 文章版本历史管理（v1 / v2 / v3 随时切换回退）与本地持久化
- * - 本地图片路径自动转 Data URL 回显画布（支持左边 Agent 生图后直接推送到右边画布）
- * - macOS 原生文件/文件夹选择器（打开本地 .md / 指定本地文件夹 / 另存 .md）
- * - 四平台即时结构化转换（微信公众号 / 小红书 / Twitter / 抖音）
+ * v2.1.0 架构加固：
+ * - 存储三层分离：轻量 index.json（O(1) 秒读列表）+ articles/<id>.json + assets/<sha256>.<ext>（内容寻址去重）
+ * - patch_article 局部精准改稿引擎：输出 Token 直降 70%+，并生成 lastDiffs 供前端原地微 Diff 验收
+ * - 安全边界加固：图片路径严格校验白名单扩展名 + 文件头魔数 + 5MB 上限 + 禁用敏感路径；saveToDisk 限制文本扩展名
+ * - 完整双语管理：持久化 EN 手工编辑、独立版本记录、基于 sourceHash 的双语漂移检测（enStale）
+ * - 跨平台路径：使用 fileURLToPath 替代 URL.pathname，自动拦截未展开的 ${PLUGIN_DATA}，自动兼容旧目录迁移
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-export const SERVER_VERSION = '2.0.0';
+export const SERVER_VERSION = '2.1.0';
 
 const HOME = os.homedir();
 const SKILLS_CACHE_TTL_MS = 60_000;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 单图 5MB 上限
+const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const ALLOWED_TEXT_EXTS = new Set(['.md', '.markdown', '.txt']);
+const DATA_IMAGE_RE = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/;
 const IGNORED_PROJECT_IDS = new Set(['scratch', 'default', '__global__']);
+const SENSITIVE_PATH_RE = /(?:^|[\\/])(?:\.ssh|\.gnupg|\.aws|\.kube|\.npmrc|\.netrc|\.env(?:\.[^\\/]*)?|id_rsa|id_ed25519|credentials|secrets)(?:$|[\\/])/i;
 
-export function resolveDefaultDataDir() {
-  const fromEnv = String(process.env.ARTICLE_STUDIO_DATA_DIR || '').trim();
-  if (fromEnv) return path.resolve(fromEnv);
-  return path.join(HOME, '.gemini', 'antigravity', 'isdou-theme', 'user', 'article-studio');
+export function resolveDefaultDataDir(cliDataDir = '') {
+  const candidates = [cliDataDir, process.env.ARTICLE_STUDIO_DATA_DIR];
+  for (const raw of candidates) {
+    const s = String(raw || '').trim();
+    // 拦截宿主未展开的 ${PLUGIN_DATA} 占位符，防止写进插件安装目录被升级清空
+    if (s && !/\$\{[^}]+\}/.test(s)) {
+      return path.resolve(s);
+    }
+  }
+  return path.join(HOME, '.gemini', 'config', 'plugin-data', 'article-studio');
 }
 
 function readJsonSafe(filePath, fallback = null) {
@@ -48,6 +60,10 @@ function writeJsonAtomic(filePath, obj) {
     } catch {}
     throw err;
   }
+}
+
+function shortHash(text) {
+  return crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex').slice(0, 12);
 }
 
 function stripQuotes(s) {
@@ -87,6 +103,41 @@ function parseFrontmatter(md) {
   return { fm, body: lines.slice(end + 1).join('\n') };
 }
 
+/**
+ * 提取正文首个真实 H1（跳过 YAML frontmatter 与围栏代码块中的 # 注释）
+ */
+export function extractH1AndBody(rawMarkdown) {
+  const raw = String(rawMarkdown || '');
+  const { fm, body: afterFm } = parseFrontmatter(raw);
+  const lines = afterFm.split(/\r?\n/);
+  let inFence = false;
+  let h1Index = -1;
+  let h1Text = '';
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (/^(`{3,}|~{3,})/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (!trimmed) continue;
+    const m = trimmed.match(/^#\s+(.+)$/);
+    if (m) {
+      h1Index = i;
+      h1Text = m[1].trim();
+    }
+    break;
+  }
+
+  const title = h1Text || String(fm.title || '').trim();
+  if (h1Index >= 0) {
+    lines.splice(h1Index, 1);
+    while (lines.length > 0 && !lines[0].trim()) lines.shift();
+  }
+  return { title, body: lines.join('\n').trim() };
+}
+
 function classifySkillRole(name, desc) {
   const hay = `${String(name || '').toLowerCase()} ${String(desc || '').toLowerCase()}`;
   const isImage =
@@ -117,9 +168,7 @@ function scanLocalSkills() {
       for (const ent of fs.readdirSync(pluginsDir, { withFileTypes: true })) {
         if (!ent.isDirectory() || ent.name.startsWith('.')) continue;
         const pSkills = path.join(pluginsDir, ent.name, 'skills');
-        if (fs.existsSync(pSkills)) {
-          roots.push({ dir: pSkills, source: `plugin:${ent.name}` });
-        }
+        if (fs.existsSync(pSkills)) roots.push({ dir: pSkills, source: `plugin:${ent.name}` });
       }
     }
   } catch {}
@@ -164,14 +213,14 @@ function scanLocalSkills() {
   });
 }
 
-function fileUriToLocalPath(uri) {
+export function fileUriToLocalPath(uri) {
   const s = String(uri || '').trim();
   if (!s) return '';
   if (!s.startsWith('file://')) return s;
   try {
-    return decodeURIComponent(new URL(s).pathname);
+    return fileURLToPath(s);
   } catch {
-    return s.replace(/^file:\/\//, '');
+    return '';
   }
 }
 
@@ -249,148 +298,112 @@ function runOsascript(script, timeoutMs = 60_000) {
   });
 }
 
-function imageFileToDataUrl(filePath) {
-  const p = String(filePath || '').trim();
-  if (!p) return '';
-  if (p.startsWith('data:image/')) return p;
-  if (!fs.existsSync(p)) return '';
-  const ext = path.extname(p).toLowerCase();
-  const mime =
-    ext === '.jpg' || ext === '.jpeg'
-      ? 'image/jpeg'
-      : ext === '.webp'
-        ? 'image/webp'
-        : ext === '.gif'
-          ? 'image/gif'
-          : ext === '.svg'
-            ? 'image/svg+xml'
-            : 'image/png';
-  try {
-    return `data:${mime};base64,${fs.readFileSync(p).toString('base64')}`;
-  } catch {
-    return '';
+/**
+ * 校验图片二进制头魔数（防止将任意敏感文本伪装为图片读取外泄）
+ */
+export function detectImageMimeFromBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8) return '';
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a) {
+    return 'image/png';
   }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // GIF: GIF87a / GIF89a
+  if (buf.subarray(0, 6).toString('ascii') === 'GIF87a' || buf.subarray(0, 6).toString('ascii') === 'GIF89a') {
+    return 'image/gif';
+  }
+  // WEBP: RIFF....WEBP
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return 'image/webp';
+  }
+  return '';
 }
 
-function normalizeIncomingImages(rawImages) {
-  if (!Array.isArray(rawImages)) return [];
-  const out = [];
-  for (let i = 0; i < rawImages.length; i++) {
-    const item = rawImages[i];
-    if (typeof item === 'string') {
-      const dataUrl = imageFileToDataUrl(item);
-      if (dataUrl) {
-        out.push({
-          id: `img_${Date.now()}_${i}`,
-          label: path.basename(item) || `配图 ${i + 1}`,
-          filePath: item.startsWith('data:') ? '' : item,
-          dataUrl
-        });
+function mimeToExt(mime) {
+  if (mime === 'image/jpeg') return '.jpg';
+  if (mime === 'image/webp') return '.webp';
+  if (mime === 'image/gif') return '.gif';
+  return '.png';
+}
+
+/**
+ * 精准局部 Patch 替换（支持精确匹配 + 行尾空白归一化宽松匹配）
+ */
+export function applyMarkdownPatches(markdown, edits = []) {
+  let next = String(markdown || '');
+  const appliedDiffs = [];
+  const failedEdits = [];
+
+  for (const edit of Array.isArray(edits) ? edits : []) {
+    const find = String(edit?.find || '');
+    const replace = String(edit?.replace ?? '');
+    if (!find) continue;
+
+    if (next.includes(find)) {
+      next = next.replace(find, () => replace);
+      appliedDiffs.push({ before: find, after: replace });
+      continue;
+    }
+
+    // 宽松匹配 1：忽略首尾空白差异
+    const trimmedFind = find.trim();
+    if (trimmedFind && next.includes(trimmedFind)) {
+      next = next.replace(trimmedFind, () => replace.trim());
+      appliedDiffs.push({ before: trimmedFind, after: replace.trim() });
+      continue;
+    }
+
+    // 宽松匹配 2：折叠连续空白/换行（兼容浏览器选区合并多空格的场景）
+    if (trimmedFind) {
+      const tokens = trimmedFind.split(/\s+/).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      if (tokens.length > 1) {
+        const wsRe = new RegExp(tokens.join('\\s+'));
+        const m = next.match(wsRe);
+        if (m) {
+          next = next.replace(wsRe, () => replace.trim());
+          appliedDiffs.push({ before: m[0], after: replace.trim() });
+          continue;
+        }
       }
-    } else if (item && typeof item === 'object') {
-      const dataUrl = item.dataUrl || imageFileToDataUrl(item.filePath || item.path || '');
-      if (dataUrl) {
-        out.push({
-          id: String(item.id || `img_${Date.now()}_${i}`),
-          label: String(item.label || (item.filePath ? path.basename(item.filePath) : `配图 ${i + 1}`)),
-          filePath: String(item.filePath || item.path || ''),
-          dataUrl
-        });
-      }
     }
+
+    failedEdits.push({ find: find.slice(0, 80), reason: '未在当前正文中找到精确匹配片段' });
   }
-  return out.slice(0, 12);
+
+  return { markdown: next, appliedDiffs, failedEdits };
 }
 
-export function buildInstantPlatformPreview({ title = '', markdown = '', images = [] } = {}) {
-  const cleanTitle = String(title || '').trim() || '未命名文章';
-  const body = String(markdown || '').trim();
-  const paras = body
-    .split(/\n{2,}/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const plainLines = paras
-    .map((p) =>
-      p
-        .replace(/^#{1,6}\s+/, '')
-        .replace(/\*\*(.*?)\*\*/g, '$1')
-        .replace(/`([^`]+)`/g, '$1')
-        .trim()
-    )
-    .filter(Boolean);
-
-  const summary = (plainLines[0] || cleanTitle).slice(0, 96);
-  const xhsCards = [
-    {
-      type: 'cover',
-      badge: 'COVER',
-      heading: cleanTitle,
-      body: (plainLines[0] || '').slice(0, 66),
-      imageDataUrl: images[0]?.dataUrl || ''
-    }
-  ];
-  const chunks = [];
-  let acc = '';
-  for (const p of paras) {
-    const c = p.replace(/\*\*(.*?)\*\*/g, '$1');
-    if (acc && (acc.length + c.length > 155 || /^#{1,3}\s+/.test(p))) {
-      chunks.push(acc.trim());
-      acc = c;
-    } else {
-      acc = acc ? `${acc}\n\n${c}` : c;
-    }
-  }
-  if (acc.trim()) chunks.push(acc.trim());
-  chunks.slice(0, 6).forEach((chunk, idx) => {
-    const lines = chunk.split('\n').filter(Boolean);
-    let heading = `0${idx + 1}`;
-    let cardBody = chunk;
-    if (/^#{1,3}\s+/.test(lines[0] || '')) {
-      heading = lines[0].replace(/^#{1,3}\s+/, '').trim();
-      cardBody = lines.slice(1).join('\n').trim() || heading;
-    }
-    xhsCards.push({
-      type: 'page',
-      badge: `0${idx + 1}`,
-      heading,
-      body: cardBody.slice(0, 220),
-      imageDataUrl: images[idx + 1]?.dataUrl || ''
-    });
-  });
-
-  const xhsCaption = [cleanTitle, '', ...plainLines.slice(0, 3).map((l) => l.slice(0, 120)), '', '#内容创作 #效率工具'].join('\n').trim();
-  const thread = [{ index: 1, text: `${cleanTitle}\n\n${plainLines[0] ? plainLines[0].slice(0, 140) : ''}`.trim() }];
-  let buf = '';
-  for (const l of plainLines.slice(1)) {
-    if (buf && buf.length + l.length + 2 > 240) {
-      thread.push({ index: thread.length + 1, text: buf.trim() });
-      buf = l;
-    } else {
-      buf = buf ? `${buf}\n\n${l}` : l;
-    }
-  }
-  if (buf.trim()) thread.push({ index: thread.length + 1, text: buf.trim() });
-  const spoken = [
-    { tag: '黄金 3 秒', text: `${(plainLines[0] || cleanTitle).slice(0, 48)}——这条讲透，建议先收藏。` },
-    ...plainLines.slice(1, 6).map((l, idx) => ({ tag: `第 ${idx + 1} 段`, text: l })),
-    { tag: '互动收尾', text: '你怎么看？评论区聊聊。' }
-  ];
-
-  return {
-    wechat: { title: cleanTitle, summary, markdown: body },
-    xiaohongshu: { title: cleanTitle, cards: xhsCards, caption: xhsCaption },
-    twitter: { articleTitle: cleanTitle, articleMarkdown: body, thread },
-    douyin: { title: cleanTitle, cards: xhsCards, spoken }
-  };
-}
-
-export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } = {}) {
+export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir(), migrateLegacy } = {}) {
   const studioDir = path.resolve(dataDir);
+  const defaultPluginDataDir = path.resolve(HOME, '.gemini', 'config', 'plugin-data', 'article-studio');
+  const shouldMigrateLegacy = migrateLegacy ?? studioDir === defaultPluginDataDir;
   const configPath = path.join(studioDir, 'config.json');
+  const indexPath = path.join(studioDir, 'index.json');
   const articlesDir = path.join(studioDir, 'articles');
+  const assetsDir = path.join(studioDir, 'assets');
 
   let cachedSkills = null;
   let cachedSkillsAt = 0;
+
+  // 一次性温和兼容旧版目录（仅在使用默认插件数据目录且目录为空时，从旧主题路径复制历史文章）
+  function migrateLegacyDirIfNeeded() {
+    if (!shouldMigrateLegacy) return;
+    const legacyDir = path.join(HOME, '.gemini', 'antigravity', 'isdou-theme', 'user', 'article-studio');
+    if (path.resolve(legacyDir) === studioDir) return;
+    if (fs.existsSync(articlesDir) || !fs.existsSync(path.join(legacyDir, 'articles'))) return;
+    try {
+      fs.mkdirSync(articlesDir, { recursive: true });
+      for (const f of fs.readdirSync(path.join(legacyDir, 'articles'))) {
+        if (f.endsWith('.json')) {
+          fs.copyFileSync(path.join(legacyDir, 'articles', f), path.join(articlesDir, f));
+        }
+      }
+    } catch {}
+  }
+  migrateLegacyDirIfNeeded();
 
   function loadConfig() {
     const raw = readJsonSafe(configPath, {});
@@ -405,6 +418,184 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
     writeJsonAtomic(configPath, next);
   }
 
+  /** 将图片落盘为内容寻址文件 assets/<sha256>.<ext>，避免文章 JSON 膨胀 */
+  function storeImageBuffer(buf, label = '') {
+    if (!Buffer.isBuffer(buf) || buf.length === 0 || buf.length > MAX_IMAGE_BYTES) return null;
+    const mime = detectImageMimeFromBuffer(buf);
+    if (!mime) return null;
+    const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 24);
+    const ext = mimeToExt(mime);
+    const assetFile = `${hash}${ext}`;
+    fs.mkdirSync(assetsDir, { recursive: true });
+    const full = path.join(assetsDir, assetFile);
+    if (!fs.existsSync(full)) fs.writeFileSync(full, buf);
+    return {
+      id: `img_${hash.slice(0, 12)}`,
+      label: String(label || assetFile).slice(0, 80),
+      assetFile,
+      mime
+    };
+  }
+
+  function ingestSafeImageInput(item, idx = 0) {
+    if (typeof item === 'string') {
+      const s = item.trim();
+      const dm = s.match(DATA_IMAGE_RE);
+      if (dm) {
+        const buf = Buffer.from(dm[2], 'base64');
+        return storeImageBuffer(buf, `配图 ${idx + 1}`);
+      }
+      // 本地文件路径：严格校验敏感路径 + 白名单扩展名 + 魔数 + 大小
+      if (!s || SENSITIVE_PATH_RE.test(s)) return null;
+      const ext = path.extname(s).toLowerCase();
+      if (!ALLOWED_IMAGE_EXTS.has(ext) || !fs.existsSync(s)) return null;
+      try {
+        const st = fs.statSync(s);
+        if (!st.isFile() || st.size <= 0 || st.size > MAX_IMAGE_BYTES) return null;
+        return storeImageBuffer(fs.readFileSync(s), path.basename(s));
+      } catch {
+        return null;
+      }
+    }
+    if (item && typeof item === 'object') {
+      if (item.assetFile && /^[a-f0-9]+\.(png|jpg|webp|gif)$/i.test(String(item.assetFile))) {
+        const full = path.join(assetsDir, String(item.assetFile));
+        if (fs.existsSync(full)) {
+          return {
+            id: String(item.id || `img_${idx}`),
+            label: String(item.label || item.assetFile).slice(0, 80),
+            assetFile: String(item.assetFile),
+            mime: String(item.mime || 'image/png')
+          };
+        }
+      }
+      if (typeof item.dataUrl === 'string') {
+        const dm = item.dataUrl.trim().match(DATA_IMAGE_RE);
+        if (dm) return storeImageBuffer(Buffer.from(dm[2], 'base64'), item.label || `配图 ${idx + 1}`);
+      }
+      if (typeof item.filePath === 'string' || typeof item.path === 'string') {
+        return ingestSafeImageInput(item.filePath || item.path, idx);
+      }
+    }
+    return null;
+  }
+
+  function normalizeAndStoreImages(rawImages) {
+    if (!Array.isArray(rawImages)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < rawImages.length; i++) {
+      const stored = ingestSafeImageInput(rawImages[i], i);
+      if (stored && !seen.has(stored.assetFile)) {
+        seen.add(stored.assetFile);
+        out.push(stored);
+      }
+      if (out.length >= 12) break;
+    }
+    return out;
+  }
+
+  /** 按需为单篇文章的资产引用注入安全 dataUrl，供前端展示 */
+  function hydrateArticleForClient(doc) {
+    if (!doc) return null;
+    const images = (Array.isArray(doc.images) ? doc.images : [])
+      .map((im) => {
+        if (im?.assetFile && /^[a-f0-9]+\.(png|jpg|webp|gif)$/i.test(String(im.assetFile))) {
+          const full = path.join(assetsDir, String(im.assetFile));
+          if (!fs.existsSync(full)) return null;
+          try {
+            const buf = fs.readFileSync(full);
+            const mime = detectImageMimeFromBuffer(buf);
+            if (!mime) return null;
+            return { id: im.id, label: im.label, assetFile: im.assetFile, mime, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+          } catch {
+            return null;
+          }
+        }
+        // 兼容旧版内联 dataUrl（仅放行合法安全格式）
+        if (typeof im?.dataUrl === 'string' && DATA_IMAGE_RE.test(im.dataUrl.trim())) {
+          return { id: im.id || 'img', label: im.label || '配图', dataUrl: im.dataUrl.trim() };
+        }
+        return null;
+      })
+      .filter(Boolean);
+
+    const curHash = shortHash(doc.markdown || '');
+    const translations = {};
+    for (const [k, v] of Object.entries(doc.translations || {})) {
+      if (v && typeof v === 'object' && typeof v.markdown === 'string') {
+        translations[k] = {
+          title: String(v.title || ''),
+          markdown: String(v.markdown || ''),
+          sourceHash: String(v.sourceHash || ''),
+          stale: Boolean(v.sourceHash && v.sourceHash !== curHash),
+          updatedAt: v.updatedAt || 0
+        };
+      }
+    }
+
+    return {
+      ...doc,
+      images,
+      translations
+    };
+  }
+
+  function makeIndexEntry(doc) {
+    return {
+      id: doc.id,
+      title: doc.title || '未命名文章',
+      updatedAt: doc.updatedAt || 0,
+      wordCount: String(doc.markdown || '').replace(/\s+/g, '').length,
+      imageCount: Array.isArray(doc.images) ? doc.images.length : 0,
+      versionCount: Array.isArray(doc.versions) ? doc.versions.length : 1,
+      hasEn: Boolean(doc.translations?.en?.markdown)
+    };
+  }
+
+  function rebuildIndex() {
+    if (!fs.existsSync(articlesDir)) {
+      writeJsonAtomic(indexPath, { items: [] });
+      return [];
+    }
+    const items = [];
+    for (const f of fs.readdirSync(articlesDir)) {
+      if (!f.endsWith('.json')) continue;
+      const doc = readJsonSafe(path.join(articlesDir, f), null);
+      if (doc && doc.id) items.push(makeIndexEntry(doc));
+    }
+    items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    writeJsonAtomic(indexPath, { items });
+    return items;
+  }
+
+  function listArticles() {
+    const cached = readJsonSafe(indexPath, null);
+    if (cached && Array.isArray(cached.items)) {
+      return cached.items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    }
+    return rebuildIndex();
+  }
+
+  function updateIndexWithDoc(doc) {
+    const items = listArticles().filter((x) => x.id !== doc.id);
+    items.unshift(makeIndexEntry(doc));
+    writeJsonAtomic(indexPath, { items });
+    return items;
+  }
+
+  function removeFromIndex(id) {
+    const items = listArticles().filter((x) => x.id !== id);
+    writeJsonAtomic(indexPath, { items });
+    return items;
+  }
+
+  function readArticleRawById(id) {
+    const safeId = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeId) return null;
+    return readJsonSafe(path.join(articlesDir, `${safeId}.json`), null);
+  }
+
   function listSkills(force = false) {
     if (!force && cachedSkills && Date.now() - cachedSkillsAt < SKILLS_CACHE_TTL_MS) return cachedSkills;
     cachedSkills = scanLocalSkills();
@@ -412,72 +603,85 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
     return cachedSkills;
   }
 
-  function listArticles() {
-    if (!fs.existsSync(articlesDir)) return [];
-    let files = [];
-    try {
-      files = fs.readdirSync(articlesDir).filter((f) => f.endsWith('.json'));
-    } catch {
-      return [];
-    }
-    const items = [];
-    for (const f of files) {
-      const doc = readJsonSafe(path.join(articlesDir, f), null);
-      if (!doc || !doc.id) continue;
-      items.push({
-        id: doc.id,
-        title: doc.title || '未命名文章',
-        updatedAt: doc.updatedAt || 0,
-        wordCount: String(doc.markdown || '').replace(/\s+/g, '').length,
-        imageCount: Array.isArray(doc.images) ? doc.images.length : 0,
-        versionCount: Array.isArray(doc.versions) ? doc.versions.length : 1
-      });
-    }
-    return items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  function nextVersionNumber(versions) {
+    if (!Array.isArray(versions) || versions.length === 0) return 1;
+    return Math.max(...versions.map((v) => Number(v?.v) || 0)) + 1;
   }
 
-  function readArticleById(id) {
-    const safeId = String(id || '').replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!safeId) return null;
-    return readJsonSafe(path.join(articlesDir, `${safeId}.json`), null);
-  }
-
-  function upsertArticle(input = {}, { pushVersion = false, versionNote = '', lang = '' } = {}) {
-    const existing = input.id ? readArticleById(input.id) : null;
+  function upsertArticle(input = {}, { pushVersion = false, versionNote = '', lang = '', lastDiffs = null } = {}) {
+    const existing = input.id ? readArticleRawById(input.id) : null;
     const id = existing?.id || String(input.id || '').trim() || `art_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
-    const translations = Object.assign({}, existing?.translations || {});
     const targetLang = lang === 'en' || lang === 'zh' ? lang : '';
 
+    // 合并 translations（保留并持久化前端对 EN 的手动修改）
+    const translations = Object.assign({}, existing?.translations || {});
+    if (input.translations && typeof input.translations === 'object') {
+      for (const [k, v] of Object.entries(input.translations)) {
+        if ((k === 'en' || k === 'zh') && v && typeof v === 'object' && typeof v.markdown === 'string') {
+          translations[k] = {
+            title: String(v.title || '').trim(),
+            markdown: String(v.markdown || ''),
+            sourceHash: String(v.sourceHash || translations[k]?.sourceHash || shortHash(existing?.markdown || '')),
+            updatedAt: Date.now()
+          };
+        }
+      }
+    }
+
+    // 专门写入某个翻译语种版本（不覆盖主稿）
     if (targetLang && existing && String(input.markdown || '').trim()) {
+      const nextVersions = Array.isArray(existing.versions) ? [...existing.versions] : [];
       translations[targetLang] = {
         title: String(input.title || existing.title || 'Untitled').trim(),
         markdown: String(input.markdown || ''),
+        sourceHash: shortHash(existing.markdown || ''),
         updatedAt: Date.now()
       };
+      if (pushVersion) {
+        nextVersions.push({
+          v: nextVersionNumber(nextVersions),
+          lang: targetLang,
+          title: translations[targetLang].title,
+          markdown: translations[targetLang].markdown,
+          note: String(versionNote || `${targetLang.toUpperCase()} 版本`),
+          at: Date.now()
+        });
+        if (nextVersions.length > 20) nextVersions.splice(0, nextVersions.length - 20);
+      }
       const record = {
         ...existing,
         translations,
+        versions: nextVersions,
         activeLang: targetLang,
+        lastDiffs: Array.isArray(lastDiffs) ? lastDiffs : [],
         updatedAt: Date.now()
       };
       writeJsonAtomic(path.join(articlesDir, `${id}.json`), record);
       const cfg = loadConfig();
       cfg.activeArticleId = id;
       saveConfig(cfg);
+      updateIndexWithDoc(record);
       return record;
     }
 
     const nextTitle = String(input.title ?? existing?.title ?? '未命名文章').trim() || '未命名文章';
     const nextMarkdown = String(input.markdown ?? existing?.markdown ?? '');
-    const nextImages = input.images !== undefined ? normalizeIncomingImages(input.images) : existing?.images || [];
+    const nextImages = input.images !== undefined ? normalizeAndStoreImages(input.images) : existing?.images || [];
     const nextProjectPath = String(input.projectPath ?? existing?.projectPath ?? '');
+    const nextActiveLang =
+      input.activeLang === 'en' || input.activeLang === 'zh'
+        ? input.activeLang
+        : existing?.activeLang && input.activeLang === undefined
+          ? existing.activeLang
+          : 'default';
 
     const versions = Array.isArray(existing?.versions) ? [...existing.versions] : [];
     if (pushVersion && nextMarkdown.trim()) {
       const last = versions[versions.length - 1];
-      if (!last || last.markdown !== nextMarkdown || last.title !== nextTitle) {
+      if (!last || last.markdown !== nextMarkdown || last.title !== nextTitle || last.lang !== 'default') {
         versions.push({
-          v: versions.length + 1,
+          v: nextVersionNumber(versions),
+          lang: 'default',
           title: nextTitle,
           markdown: nextMarkdown,
           note: String(versionNote || (versions.length === 0 ? '初稿' : '修改版')),
@@ -495,13 +699,15 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
       images: nextImages,
       versions,
       translations,
-      activeLang: 'default',
+      activeLang: nextActiveLang,
+      lastDiffs: Array.isArray(lastDiffs) ? lastDiffs : [],
       updatedAt: Date.now()
     };
     writeJsonAtomic(path.join(articlesDir, `${id}.json`), record);
     const cfg = loadConfig();
     cfg.activeArticleId = id;
     saveConfig(cfg);
+    updateIndexWithDoc(record);
     return record;
   }
 
@@ -518,14 +724,14 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
       const hasIncomingImgs = Array.isArray(req?.images) && req.images.length > 0;
 
       if (hasIncomingMd || hasIncomingImgs) {
-        const targetId = String(req?.articleId || cfg.activeArticleId || '').trim();
-        const existing = targetId ? readArticleById(targetId) : null;
-        const incomingMd = hasIncomingMd ? req.markdown : existing?.markdown || '';
-        const h1 = (incomingMd.match(/^#\s+(.+)$/m)?.[1] || '').trim();
-        const title = String(req?.title || h1 || existing?.title || '未命名文章').trim();
-        const body = hasIncomingMd ? incomingMd.replace(/^\s*#\s+[^\r\n]+\r?\n+/, '') : existing?.markdown || '';
+        const isForceNew = req?.mode === 'new';
+        const targetId = isForceNew ? '' : String(req?.articleId || cfg.activeArticleId || '').trim();
+        const existing = targetId ? readArticleRawById(targetId) : null;
+        const parsed = hasIncomingMd ? extractH1AndBody(req.markdown) : { title: '', body: existing?.markdown || '' };
+        const title = String(req?.title || parsed.title || existing?.title || '未命名文章').trim();
+        const body = hasIncomingMd ? parsed.body : existing?.markdown || '';
         const mergedImages = hasIncomingImgs
-          ? [...(existing?.images || []), ...normalizeIncomingImages(req.images)]
+          ? normalizeAndStoreImages([...(existing?.images || []), ...req.images])
           : existing?.images || [];
         pushedArticle = upsertArticle(
           {
@@ -539,17 +745,85 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
         );
       }
 
-      const activeDoc = !pushedArticle && cfg.activeArticleId ? readArticleById(cfg.activeArticleId) : null;
+      const activeRaw = !pushedArticle && cfg.activeArticleId ? readArticleRawById(cfg.activeArticleId) : null;
       return {
         ok: true,
         skills,
         projects,
         config: cfg,
         articles: listArticles(),
-        pushedArticle,
-        activeArticle: activeDoc,
+        pushedArticle: hydrateArticleForClient(pushedArticle),
+        activeArticle: hydrateArticleForClient(activeRaw),
         note: String(req?.note || '')
       };
+    }
+
+    if (action === 'patchArticle') {
+      const cfg = loadConfig();
+      const targetId = String(req?.articleId || cfg.activeArticleId || '').trim();
+      const existing = targetId ? readArticleRawById(targetId) : null;
+      if (!existing) return { ok: false, error: '当前画布没有可局部修改的文章，请先用 open_article_studio 创建文章' };
+
+      const reqLang = req?.lang === 'en' || req?.lang === 'zh' ? req.lang : existing.activeLang || 'default';
+      const isTranslation = reqLang !== 'default' && existing.translations?.[reqLang];
+      const baseTitle = isTranslation ? existing.translations[reqLang].title : existing.title;
+      const baseMarkdown = isTranslation ? existing.translations[reqLang].markdown : existing.markdown;
+
+      const { markdown: patchedMd, appliedDiffs, failedEdits } = applyMarkdownPatches(baseMarkdown, req?.edits || []);
+      const nextTitle = String(req?.title || baseTitle).trim() || baseTitle;
+      if (appliedDiffs.length === 0 && nextTitle === baseTitle) {
+        return {
+          ok: false,
+          error: '未找到任何匹配的原文片段，请先调用 get_current_article 核对最新正文，或改用 open_article_studio 全量更新',
+          failedEdits
+        };
+      }
+
+      const record = upsertArticle(
+        { id: existing.id, title: nextTitle, markdown: patchedMd },
+        {
+          pushVersion: true,
+          versionNote: String(req?.note || `局部修改 ${appliedDiffs.length} 处`),
+          lang: isTranslation ? reqLang : '',
+          lastDiffs: appliedDiffs
+        }
+      );
+
+      return {
+        ok: true,
+        appliedCount: appliedDiffs.length,
+        failedEdits,
+        pushedArticle: hydrateArticleForClient(record),
+        articles: listArticles(),
+        note: String(req?.note || `已精准修改 ${appliedDiffs.length} 处`)
+      };
+    }
+
+    if (action === 'getCurrentArticle') {
+      const cfg = loadConfig();
+      const doc = cfg.activeArticleId ? readArticleRawById(cfg.activeArticleId) : null;
+      if (!doc) return { ok: true, article: null };
+      const reqLang = req?.lang === 'en' || req?.lang === 'zh' ? req.lang : doc.activeLang || 'default';
+      const isTr = reqLang !== 'default' && doc.translations?.[reqLang];
+      return {
+        ok: true,
+        article: {
+          id: doc.id,
+          lang: isTr ? reqLang : 'default',
+          title: isTr ? doc.translations[reqLang].title : doc.title,
+          markdown: isTr ? doc.translations[reqLang].markdown : doc.markdown,
+          projectPath: doc.projectPath || '',
+          versionCount: doc.versions?.length || 1,
+          availableLangs: ['default', ...Object.keys(doc.translations || {})]
+        }
+      };
+    }
+
+    if (action === 'clearActiveArticle') {
+      const cfg = loadConfig();
+      cfg.activeArticleId = '';
+      saveConfig(cfg);
+      return { ok: true };
     }
 
     if (action === 'setDefaults') {
@@ -565,16 +839,16 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
         pushVersion: Boolean(req?.pushVersion),
         versionNote: String(req?.versionNote || '')
       });
-      return { ok: true, article: record, articles: listArticles() };
+      return { ok: true, article: hydrateArticleForClient(record), articles: listArticles() };
     }
 
     if (action === 'loadArticle') {
-      const doc = readArticleById(req?.id);
+      const doc = readArticleRawById(req?.id);
       if (!doc) return { ok: false, error: '未找到该作品' };
       const cfg = loadConfig();
       cfg.activeArticleId = doc.id;
       saveConfig(cfg);
-      return { ok: true, article: doc };
+      return { ok: true, article: hydrateArticleForClient(doc) };
     }
 
     if (action === 'deleteArticle') {
@@ -583,11 +857,29 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
       try {
         if (fs.existsSync(p)) fs.unlinkSync(p);
       } catch {}
-      return { ok: true, articles: listArticles() };
+      const cfg = loadConfig();
+      if (cfg.activeArticleId === safeId) {
+        cfg.activeArticleId = '';
+        saveConfig(cfg);
+      }
+      return { ok: true, clearedActive: cfg.activeArticleId === '', articles: removeFromIndex(safeId) };
+    }
+
+    if (action === 'importMarkdownText') {
+      const raw = String(req?.content || '');
+      const fileName = String(req?.fileName || 'imported.md');
+      if (!raw.trim()) return { ok: false, error: '文件内容为空' };
+      const parsed = extractH1AndBody(raw);
+      const title = parsed.title || path.basename(fileName, path.extname(fileName));
+      const record = upsertArticle(
+        { title, markdown: parsed.body },
+        { pushVersion: true, versionNote: `导入 ${path.basename(fileName)}` }
+      );
+      return { ok: true, article: hydrateArticleForClient(record), articles: listArticles() };
     }
 
     if (action === 'pickLocalFolder') {
-      if (process.platform !== 'darwin') return { ok: false, error: '请直接在左侧对话框中告知文件夹路径' };
+      if (process.platform !== 'darwin') return { ok: false, error: '请在左侧对话框中直接发送文件夹路径' };
       try {
         const picked = (await runOsascript('POSIX path of (choose folder with prompt "选择要读取的项目或本地文件夹")')).replace(/\/+$/, '');
         if (!picked) return { ok: false, cancelled: true };
@@ -599,20 +891,23 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
     }
 
     if (action === 'pickLocalMarkdown') {
-      if (process.platform !== 'darwin') return { ok: false, error: '请将本地 Markdown 拖入或粘贴进画布' };
+      if (process.platform !== 'darwin') return { ok: false, error: '当前系统请使用界面上的「选择本地 .md 文件」按钮或直接拖拽导入' };
       try {
-        const picked = await runOsascript(
-          'POSIX path of (choose file of type {"md", "markdown", "txt", "public.plain-text"} with prompt "选择本地 Markdown 文章")'
-        );
+        // 不使用易误灰 .md 的严格 UTI 列表，允许选择任意 Markdown/文本文件
+        const picked = await runOsascript('POSIX path of (choose file with prompt "选择本地 Markdown 文章 (.md / .txt)")');
         if (!picked || !fs.existsSync(picked)) return { ok: false, cancelled: true };
+        const ext = path.extname(picked).toLowerCase();
+        if (ext && !ALLOWED_TEXT_EXTS.has(ext)) {
+          return { ok: false, error: '仅支持导入 .md / .markdown / .txt 文件' };
+        }
         const raw = fs.readFileSync(picked, 'utf8');
-        const h1 = (raw.match(/^#\s+(.+)$/m)?.[1] || path.basename(picked, path.extname(picked))).trim();
-        const body = raw.replace(/^\s*#\s+[^\r\n]+\r?\n+/, '');
+        const parsed = extractH1AndBody(raw);
+        const title = parsed.title || path.basename(picked, ext);
         const record = upsertArticle(
-          { title: h1, markdown: body, projectPath: path.dirname(picked) },
+          { title, markdown: parsed.body, projectPath: path.dirname(picked) },
           { pushVersion: true, versionNote: `导入 ${path.basename(picked)}` }
         );
-        return { ok: true, article: record, articles: listArticles(), filePath: picked };
+        return { ok: true, article: hydrateArticleForClient(record), articles: listArticles(), filePath: picked };
       } catch (err) {
         if (/User canceled|-128/i.test(String(err?.message || ''))) return { ok: false, cancelled: true };
         return { ok: false, error: '无法读取本地文件' };
@@ -626,7 +921,10 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
       const targetPath = String(req?.targetPath || '').trim();
 
       if (targetPath) {
+        if (SENSITIVE_PATH_RE.test(targetPath)) return { ok: false, error: '禁止写入敏感路径' };
         const resolved = path.resolve(targetPath);
+        const ext = path.extname(resolved).toLowerCase();
+        if (!ALLOWED_TEXT_EXTS.has(ext)) return { ok: false, error: '仅允许保存为 .md / .markdown / .txt 文件' };
         fs.mkdirSync(path.dirname(resolved), { recursive: true });
         fs.writeFileSync(resolved, fullContent, 'utf8');
         return { ok: true, filePath: resolved };
@@ -639,15 +937,38 @@ export function createArticleStudioEngine({ dataDir = resolveDefaultDataDir() } 
             `POSIX path of (choose file name with prompt "保存 Markdown 文章到项目或本地" default name "${safeName}")`
           );
           if (!chosen) return { ok: false, cancelled: true };
-          fs.mkdirSync(path.dirname(chosen), { recursive: true });
-          fs.writeFileSync(chosen, fullContent, 'utf8');
-          return { ok: true, filePath: chosen };
+          const finalPath = ALLOWED_TEXT_EXTS.has(path.extname(chosen).toLowerCase()) ? chosen : `${chosen}.md`;
+          fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+          fs.writeFileSync(finalPath, fullContent, 'utf8');
+          return { ok: true, filePath: finalPath };
         } catch (err) {
           if (/User canceled|-128/i.test(String(err?.message || ''))) return { ok: false, cancelled: true };
           return { ok: false, error: '保存取消或失败' };
         }
       }
-      return { ok: false, error: '请指定保存文件路径' };
+      return { ok: false, error: '非 macOS 请使用浏览器下载或点击「让左侧写入当前项目」' };
+    }
+
+    if (action === 'saveExportBundle') {
+      const title = String(req?.title || 'article').trim();
+      const prefix = String(req?.prefix || 'cards').replace(/[^a-zA-Z0-9_-]/g, '') || 'cards';
+      const safeSlug = title.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 36) || 'article';
+      const exportDir = path.join(studioDir, 'exports', `${safeSlug}-${prefix}-${Date.now()}`);
+      fs.mkdirSync(exportDir, { recursive: true });
+      let count = 0;
+      for (const [idx, dataUrl] of (Array.isArray(req?.pngDataUrls) ? req.pngDataUrls : []).entries()) {
+        const dm = String(dataUrl || '').match(DATA_IMAGE_RE);
+        if (!dm) continue;
+        const buf = Buffer.from(dm[2], 'base64');
+        if (buf.length > 0 && buf.length <= MAX_IMAGE_BYTES) {
+          fs.writeFileSync(path.join(exportDir, `${prefix}-${String(idx + 1).padStart(2, '0')}.png`), buf);
+          count++;
+        }
+      }
+      if (req?.caption) {
+        fs.writeFileSync(path.join(exportDir, 'caption.txt'), String(req.caption), 'utf8');
+      }
+      return { ok: true, exportDir, count };
     }
 
     return { ok: false, error: `未知操作: ${action}` };

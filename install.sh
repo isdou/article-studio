@@ -3,11 +3,26 @@ set -euo pipefail
 
 REPO="isdou/article-studio"
 TARGET_DIR="${HOME}/.gemini/config/plugins/article-studio"
+FORCE=0
+
+for arg in "$@"; do
+  if [[ "${arg}" == "--force" ]]; then
+    FORCE=1
+  fi
+done
 
 if command -v npx >/dev/null 2>&1; then
   echo ">>> 通过 npm 极速安装 Article Studio ..."
   npx -y article-studio install "$@"
   exit 0
+fi
+
+if [[ -L "${TARGET_DIR}" ]]; then
+  if [[ "${FORCE}" -eq 0 ]]; then
+    echo "⚠️ 检测到 ${TARGET_DIR} 为本地开发软链，已跳过覆盖（如需强制覆盖请加 --force）。"
+    exit 0
+  fi
+  rm -f "${TARGET_DIR}"
 fi
 
 TMP_DIR="$(mktemp -d)"
@@ -25,6 +40,7 @@ else
 fi
 
 mkdir -p "${TARGET_DIR}"
+rm -f "${TARGET_DIR}/.isdou-theme-managed.json"
 for item in plugin.json mcp_config.json README.md LICENSE assets skills scripts src dist; do
   if [[ -e "${SRC_DIR}/${item}" ]]; then
     rm -rf "${TARGET_DIR:?}/${item}"
