@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SERVER_VERSION = '3.2.0';
+export const SERVER_VERSION = '3.2.1';
 
 const HOME = os.homedir();
 const SKILLS_CACHE_TTL_MS = 60_000;

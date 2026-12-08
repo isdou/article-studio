@@ -536,6 +536,7 @@
   let toastTimer = null;
   let saveDebounce = null;
   let channelSaveDebounce = null;
+  let justOpenedSelAt = 0;
 
   /* =========================================================================
    * 0. 工具函数
@@ -1779,20 +1780,30 @@
     renderBubble(); renderMainPreserveScroll();
   });
 
-  appEl.addEventListener('mouseup', (e) => {
+  /* 点击毛玻璃胶囊按钮时不先清除文字选区 */
+  appEl.addEventListener('mousedown', (e) => {
+    if (e.target.closest?.('.float-pop button')) {
+      e.preventDefault();
+    }
+  });
+
+  /* 监听 document 级 mouseup，即使鼠标拖出正文边界松手也能稳稳弹出划线评论胶囊 */
+  document.addEventListener('mouseup', (e) => {
     if (state.mode !== 'write' || state.rawMode || state.editingBlockIdx >= 0) return;
-    if (e.target.closest('.float-pop')) return;
+    if (e.target && e.target.closest && e.target.closest('.float-pop')) return;
     const reader = document.getElementById('doc-reader');
-    if (!reader || !reader.contains(e.target)) {
-      if (state.selPop || state.diffPop) { state.selPop = null; state.diffPop = null; renderBubble(); }
+    if (!reader) return;
+    const sel = window.getSelection && window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
+      if (state.selPop && state.selPop.mode === 'mini') { state.selPop = null; renderBubble(); }
       return;
     }
-    const sel = window.getSelection && window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
-    const quote = sel.toString().trim();
-    if (quote.length < 2) { if (state.selPop) { state.selPop = null; renderBubble(); } return; }
     const range = sel.getRangeAt(0);
+    if (!reader.contains(range.commonAncestorContainer)) return;
+    const quote = sel.toString().trim();
+    if (quote.length < 1) { if (state.selPop) { state.selPop = null; renderBubble(); } return; }
     const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return;
     let prefix = '', suffix = '';
     try {
       const sText = range.startContainer.nodeType === 3 ? range.startContainer.nodeValue || '' : '';
@@ -1800,8 +1811,9 @@
       const eText = range.endContainer.nodeType === 3 ? range.endContainer.nodeValue || '' : '';
       suffix = eText.slice(range.endOffset, range.endOffset + 12);
     } catch {}
-    const pillW = 286;
+    const pillW = 292;
     const preferTop = rect.top > 92 ? rect.top - 46 : rect.bottom + 8;
+    justOpenedSelAt = Date.now();
     state.diffPop = null;
     state.selPop = {
       mode: 'mini', quote: quote.slice(0, 260), prefix, suffix,
@@ -1937,7 +1949,12 @@
     const el = e.target.closest?.('[data-act]');
     if (!el) {
       if (state.confirmDeleteId) { state.confirmDeleteId = ''; renderTabStripOnly(); }
-      if (!e.target.closest?.('.float-pop') && (state.selPop || state.diffPop)) { state.selPop = null; state.diffPop = null; renderBubble(); }
+      // 防止刚拖选松手（mouseup 刚打开胶囊）1ms 后紧跟的 click 把选区胶囊瞬间清掉
+      const justOpened = Date.now() - justOpenedSelAt < 280;
+      const hasLiveSel = Boolean(window.getSelection && window.getSelection().toString().trim().length >= 1);
+      if (!e.target.closest?.('.float-pop') && !justOpened && !(state.selPop && hasLiveSel)) {
+        if (state.selPop || state.diffPop) { state.selPop = null; state.diffPop = null; renderBubble(); }
+      }
       return;
     }
     const act = el.getAttribute('data-act');
@@ -2187,7 +2204,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.2.0' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.2.1' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);

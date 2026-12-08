@@ -93,7 +93,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.2.0');
+    assert.equal(SERVER_VERSION, '3.2.1');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
