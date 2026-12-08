@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   SERVER_VERSION,
+  applyPanguSpacing,
   resolveDefaultDataDir,
   extractH1AndBody,
   fileUriToLocalPath,
@@ -93,7 +94,7 @@ test('MCP server v2.1.0 exposes open_article_studio, patch_article, get_current_
     const init = await handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     assert.equal(init.result.serverInfo.name, 'article-studio');
     assert.equal(init.result.serverInfo.version, SERVER_VERSION);
-    assert.equal(SERVER_VERSION, '3.2.1');
+    assert.equal(SERVER_VERSION, '3.3.0');
 
     const listed = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     const toolNames = listed.result.tools.map((t) => t.name);
@@ -472,4 +473,17 @@ test('v3.0.0 hunk-level revertDiff, acceptDiff, channels drift tracking, and ass
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('applyPanguSpacing inserts natural CJK-Latin spacing while preserving fenced code, inline code and URLs', () => {
+  const input = [
+    '在Antigravity里用MCP写2篇文章，支持`inlineCode中文`和[官网](https://joka.qiaomu.ai/test中文)。',
+    '',
+    '```js',
+    'const label = "代码里的Antigravity不改动";',
+    '```'
+  ].join('\n');
+  const out = applyPanguSpacing(input);
+  assert.ok(out.includes('在 Antigravity 里用 MCP 写 2 篇文章，支持`inlineCode中文`和[官网](https://joka.qiaomu.ai/test中文)。'));
+  assert.ok(out.includes('const label = "代码里的Antigravity不改动";'));
 });

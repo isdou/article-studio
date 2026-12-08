@@ -297,6 +297,23 @@
     .doc-block ul, .doc-block ol { margin: 2px 0; padding-left: 22px; }
     .doc-block li { margin: 4px 0; }
     .doc-block hr { border: none; border-top: 1px solid var(--border-strong); margin: 14px 0; }
+    .pagebreak-line {
+      display: flex; align-items: center; gap: 10px; margin: 14px 0;
+      color: var(--fg-3); font-family: var(--font-sans); font-size: 11px; letter-spacing: 0.06em;
+      user-select: none;
+    }
+    .pagebreak-line::before, .pagebreak-line::after {
+      content: ""; flex: 1; height: 1px; border-top: 1px dashed var(--border-strong);
+    }
+
+    /* 金句高亮 ==...==（4 种出版级笔触） */
+    .hl-quote { border-radius: 3px; padding: 0 2px; }
+    html[data-hl="half"] .hl-quote { background: linear-gradient(180deg, transparent 54%, rgba(250, 204, 21, 0.48) 54%, rgba(250, 204, 21, 0.48) 94%, transparent 94%); }
+    html[data-theme="dark"][data-hl="half"] .hl-quote { background: linear-gradient(180deg, transparent 54%, rgba(234, 179, 8, 0.36) 54%, rgba(234, 179, 8, 0.36) 94%, transparent 94%); }
+    html[data-hl="marker"] .hl-quote { background: rgba(250, 204, 21, 0.36); border-radius: 4px; padding: 1px 4px; }
+    html[data-theme="dark"][data-hl="marker"] .hl-quote { background: rgba(234, 179, 8, 0.28); }
+    html[data-hl="pill"] .hl-quote { background: var(--blue-soft); color: var(--blue); border-radius: 999px; padding: 1px 8px; font-weight: 500; }
+    html[data-hl="underline"] .hl-quote { background: transparent; border-bottom: 2px solid #f59e0b; border-radius: 0; padding-bottom: 1px; }
     .doc-block pre { margin: 4px 0; padding: 12px 14px; border-radius: 10px; background: var(--tile-bg); border: 1px solid var(--border); overflow-x: auto; font: 12.5px/1.65 var(--font-mono); letter-spacing: 0; }
     .doc-block code { font: 13px var(--font-mono); background: var(--tile-bg); padding: 1px 5px; border-radius: 5px; letter-spacing: 0; }
     .doc-block pre code { background: transparent; padding: 0; }
@@ -486,6 +503,8 @@
     bootstrapped: false,
     theme: 'light',
     readStyle: loadPref('style', 'reading'),
+    hlStyle: loadPref('hl', 'half'), // 'half' | 'marker' | 'pill' | 'underline'
+    panguEnabled: loadPref('pangu', '1') !== '0',
     zoom: Number(loadPref('zoom', '100')) || 100,
     inspTab: 'style', // 'style' | 'toc' | 'history'
 
@@ -528,6 +547,7 @@
   };
 
   document.documentElement.setAttribute('data-style', state.readStyle);
+  document.documentElement.setAttribute('data-hl', state.hlStyle);
   document.documentElement.style.setProperty('--zoom', String(state.zoom / 100));
 
   let rpcId = 1;
@@ -587,6 +607,24 @@
     return w;
   }
   function fmtNum(n) { return Number(n || 0).toLocaleString('en-US'); }
+
+  /* 盘古之白：汉字与英文/数字之间自动插入 1 个自然空格（保护行内代码、链接与代码围栏） */
+  const PANGU_L = /([\u4e00-\u9fff\u3400-\u4dbf])([A-Za-z0-9])/g;
+  const PANGU_R = /([A-Za-z0-9])([\u4e00-\u9fff\u3400-\u4dbf])/g;
+  function panguLine(text) {
+    const parts = String(text || '').split(/(`[^`]+`|\[[^\]]+\]\([^)]+\)|https?:\/\/\S+|asset:\/\/\S+)/g);
+    return parts.map((p, i) => (i % 2 === 1 ? p : p.replace(PANGU_L, '$1 $2').replace(PANGU_R, '$1 $2'))).join('');
+  }
+  function panguText(text) {
+    return state.panguEnabled ? panguLine(text) : String(text || '');
+  }
+  function panguMarkdown(md) {
+    let inFence = false;
+    return String(md || '').split(/\r?\n/).map((line) => {
+      if (/^\s*```/.test(line)) { inFence = !inFence; return line; }
+      return inFence ? line : panguLine(line);
+    }).join('\n');
+  }
 
   /* =========================================================================
    * 1. MCP Apps SEP-1865 通信
@@ -725,6 +763,9 @@
         blocks.push({ type: 'code', lang, text: codeLines.join('\n'), startLine, endLine: i - 1, raw: lines.slice(startLine, i).join('\n') });
         continue;
       }
+      if (/^={3,}\s*$/.test(lines[i].trim())) {
+        i++; blocks.push({ type: 'pagebreak', text: '', startLine, endLine: i - 1, raw: lines[startLine] }); continue;
+      }
       if (/^(?:---|\*\*\*|___)\s*$/.test(lines[i].trim())) {
         i++; blocks.push({ type: 'hr', text: '', startLine, endLine: i - 1, raw: lines[startLine] }); continue;
       }
@@ -763,7 +804,7 @@
         continue;
       }
       const pLines = [];
-      while (i < lines.length && lines[i].trim() && !/^(?:```|#{1,4}\s+|>\s?|[-*+]\s+|\d+\.\s+|(?:---|\*\*\*|___)\s*$|!\[[^\]]*\]\(asset:\/\/)/.test(lines[i])) {
+      while (i < lines.length && lines[i].trim() && !/^(?:```|#{1,4}\s+|>\s?|[-*+]\s+|\d+\.\s+|(?:---|\*\*\*|___|={3,})\s*$|!\[[^\]]*\]\(asset:\/\/)/.test(lines[i])) {
         pLines.push(lines[i]); i++;
       }
       blocks.push({ type: 'p', text: pLines.join('\n'), startLine, endLine: i - 1, raw: lines.slice(startLine, i).join('\n') });
@@ -771,8 +812,15 @@
     return blocks;
   }
 
+  function wechatHighlightInlineStyle(accent) {
+    if (state.hlStyle === 'marker') return 'background:rgba(250,204,21,0.38);padding:1px 4px;border-radius:4px;';
+    if (state.hlStyle === 'pill') return `background:rgba(47,139,255,0.13);color:${accent || '#2563eb'};padding:1px 8px;border-radius:999px;font-weight:500;`;
+    if (state.hlStyle === 'underline') return 'border-bottom:2px solid #f59e0b;padding-bottom:1px;';
+    return 'background:linear-gradient(180deg,transparent 54%,rgba(250,204,21,0.48) 54%,rgba(250,204,21,0.48) 94%,transparent 94%);padding:0 2px;';
+  }
+
   function formatInlineHtml(text, opts = {}) {
-    let s = esc(text);
+    let s = esc(panguText(text));
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
       if (opts.footnotes) {
         opts.footnotes.push({ label, url });
@@ -781,6 +829,9 @@
       return `<span style="text-decoration:underline;text-underline-offset:3px;color:var(--blue);">${label}</span>`;
     });
     s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    s = s.replace(/==(.+?)==/g, (_, inner) => (
+      opts.wechat ? `<span style="${wechatHighlightInlineStyle(opts.accent)}">${inner}</span>` : `<span class="hl-quote">${inner}</span>`
+    ));
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
     s = s.replace(/~~(.+?)~~/g, '<del>$1</del>');
@@ -803,6 +854,7 @@
       }
       let inner = '';
       if (b.type === 'heading') inner = `<h${Math.min(b.level + 1, 3)}>${formatInlineHtml(b.text)}</h${Math.min(b.level + 1, 3)}>`;
+      else if (b.type === 'pagebreak') inner = '<div class="pagebreak-line">手动分页</div>';
       else if (b.type === 'hr') inner = '<hr/>';
       else if (b.type === 'code') inner = `<pre><code>${esc(b.text)}</code></pre>`;
       else if (b.type === 'quote') inner = `<blockquote>${formatInlineHtml(b.text).replace(/\n/g, '<br/>')}</blockquote>`;
@@ -933,7 +985,7 @@
    * ========================================================================= */
   function deriveDefaultChannels() {
     const cur = getActiveDoc();
-    const title = cur.title.trim() || '未命名文章';
+    const title = panguText(cur.title.trim() || '未命名文章');
     const body = cur.markdown.trim();
     const imgMap = imageMapById();
     const imgs = (state.article.images || []).filter((i) => safeImgSrc(i.dataUrl));
@@ -942,8 +994,8 @@
     const orderedImgs = inlineImgIds.length ? inlineImgIds.map((id) => imgMap.get(id)).filter(Boolean) : imgs;
 
     const plain = blocks
-      .filter((b) => !['code', 'table', 'image', 'hr'].includes(b.type))
-      .map((b) => (b.items ? b.items.join('；') : b.text || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim())
+      .filter((b) => !['code', 'table', 'image', 'hr', 'pagebreak'].includes(b.type))
+      .map((b) => panguText((b.items ? b.items.join('；') : b.text || '').replace(/==(.+?)==/g, '$1').replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim()))
       .filter(Boolean);
 
     const cards = [{
@@ -951,16 +1003,35 @@
       body: (plain[0] || '').slice(0, 88),
       imageDataUrl: (orderedImgs[0] && safeImgSrc(orderedImgs[0].dataUrl)) || ''
     }];
+
+    // 若正文包含 === 手动分页符，严格按用户手动分页切卡；否则自动智能切卡（保留 ==金句== 给 Canvas 渲染）
+    const hasManualBreak = blocks.some((b) => b.type === 'pagebreak');
     const chunks = [];
-    let acc = '';
-    for (const b of blocks) {
-      if (['code', 'image', 'hr'].includes(b.type)) continue;
-      const text = b.type === 'heading' ? `## ${b.text}` : (b.items ? b.items.map((x) => `• ${x}`).join('\n') : (b.text || ''));
-      const clean = text.replace(/\*\*(.*?)\*\*/g, '$1');
-      if (acc && (acc.length + clean.length > 170 || b.type === 'heading')) { chunks.push(acc.trim()); acc = clean; }
-      else acc = acc ? `${acc}\n\n${clean}` : clean;
+    if (hasManualBreak) {
+      let acc = '';
+      for (const b of blocks) {
+        if (b.type === 'pagebreak') {
+          if (acc.trim()) chunks.push(acc.trim());
+          acc = '';
+          continue;
+        }
+        if (['code', 'image', 'hr'].includes(b.type)) continue;
+        const text = b.type === 'heading' ? `## ${b.text}` : (b.items ? b.items.map((x) => `• ${x}`).join('\n') : (b.text || ''));
+        const clean = panguText(text.replace(/\*\*(.*?)\*\*/g, '$1'));
+        acc = acc ? `${acc}\n\n${clean}` : clean;
+      }
+      if (acc.trim()) chunks.push(acc.trim());
+    } else {
+      let acc = '';
+      for (const b of blocks) {
+        if (['code', 'image', 'hr', 'pagebreak'].includes(b.type)) continue;
+        const text = b.type === 'heading' ? `## ${b.text}` : (b.items ? b.items.map((x) => `• ${x}`).join('\n') : (b.text || ''));
+        const clean = panguText(text.replace(/\*\*(.*?)\*\*/g, '$1'));
+        if (acc && (acc.length + clean.length > 170 || b.type === 'heading')) { chunks.push(acc.trim()); acc = clean; }
+        else acc = acc ? `${acc}\n\n${clean}` : clean;
+      }
+      if (acc.trim()) chunks.push(acc.trim());
     }
-    if (acc.trim()) chunks.push(acc.trim());
     chunks.forEach((chunk, idx) => {
       const lines = chunk.split('\n').filter(Boolean);
       let heading = String(idx + 1).padStart(2, '0'), cardBody = chunk;
@@ -1035,19 +1106,20 @@
     const hasInlineImg = blocks.some((b) => b.type === 'image');
     const footnotes = [];
     const parts = [];
-    if (title) parts.push(`<h1 style="font-size:20px;line-height:1.4;font-weight:700;color:#111;margin:0 0 14px;">${esc(title)}</h1>`);
+    if (title) parts.push(`<h1 style="font-size:20px;line-height:1.4;font-weight:700;color:#111;margin:0 0 14px;">${esc(panguText(title))}</h1>`);
     if (!hasInlineImg && imgs[0]) parts.push(`<p style="margin:0 0 16px;"><img src="${esc(imgs[0].dataUrl)}" style="width:100%;border-radius:8px;display:block;"/></p>`);
     for (const b of blocks) {
+      if (b.type === 'pagebreak') continue;
       if (b.type === 'heading') {
-        if (b.level <= 2) parts.push(`<h2 style="font-size:16.5px;font-weight:700;color:${theme.accent};margin:22px 0 10px;padding-left:10px;border-left:3px solid ${theme.accent};">${formatInlineHtml(b.text, { accent: theme.accent, footnotes })}</h2>`);
-        else parts.push(`<h3 style="font-size:15px;font-weight:700;color:#111;margin:16px 0 8px;">${formatInlineHtml(b.text, { accent: theme.accent, footnotes })}</h3>`);
+        if (b.level <= 2) parts.push(`<h2 style="font-size:16.5px;font-weight:700;color:${theme.accent};margin:22px 0 10px;padding-left:10px;border-left:3px solid ${theme.accent};">${formatInlineHtml(b.text, { accent: theme.accent, footnotes, wechat: true })}</h2>`);
+        else parts.push(`<h3 style="font-size:15px;font-weight:700;color:#111;margin:16px 0 8px;">${formatInlineHtml(b.text, { accent: theme.accent, footnotes, wechat: true })}</h3>`);
       } else if (b.type === 'hr') parts.push('<hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0;"/>');
       else if (b.type === 'image') { const hit = imgMap.get(b.assetId); if (hit) parts.push(`<p style="margin:14px 0;"><img src="${esc(hit.dataUrl)}" alt="${esc(b.alt)}" style="width:100%;border-radius:8px;display:block;"/></p>`); }
       else if (b.type === 'code') parts.push(`<pre style="margin:14px 0;padding:12px;background:#f4f4f5;border-radius:6px;overflow-x:auto;font-size:12.5px;line-height:1.6;color:#18181b;"><code>${esc(b.text)}</code></pre>`);
-      else if (b.type === 'quote') parts.push(`<blockquote style="margin:12px 0;padding:10px 12px;background:${theme.quoteBg};border-left:3px solid ${theme.quoteBorder};color:#444;font-size:14px;line-height:1.7;">${formatInlineHtml(b.text, { accent: theme.accent, footnotes })}</blockquote>`);
-      else if (b.type === 'ul' || b.type === 'ol') b.items.forEach((it, idx) => parts.push(`<p style="margin:5px 0;padding-left:12px;font-size:14.5px;line-height:1.8;color:${theme.text};">${b.type === 'ol' ? `${idx + 1}. ` : '• '}${formatInlineHtml(it, { accent: theme.accent, footnotes })}</p>`));
-      else if (b.type === 'table') parts.push(`<table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;"><tr>${b.headers.map((h) => `<th style="border:1px solid #e4e4e7;padding:6px;background:#f4f4f5;">${esc(h)}</th>`).join('')}</tr>${b.rows.map((r) => `<tr>${r.map((c) => `<td style="border:1px solid #e4e4e7;padding:6px;">${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`);
-      else parts.push(`<p style="margin:0 0 13px;font-size:14.5px;line-height:1.85;color:${theme.text};">${formatInlineHtml(b.text, { accent: theme.accent, footnotes })}</p>`);
+      else if (b.type === 'quote') parts.push(`<blockquote style="margin:12px 0;padding:10px 12px;background:${theme.quoteBg};border-left:3px solid ${theme.quoteBorder};color:#444;font-size:14px;line-height:1.7;">${formatInlineHtml(b.text, { accent: theme.accent, footnotes, wechat: true })}</blockquote>`);
+      else if (b.type === 'ul' || b.type === 'ol') b.items.forEach((it, idx) => parts.push(`<p style="margin:5px 0;padding-left:12px;font-size:14.5px;line-height:1.8;color:${theme.text};">${b.type === 'ol' ? `${idx + 1}. ` : '• '}${formatInlineHtml(it, { accent: theme.accent, footnotes, wechat: true })}</p>`));
+      else if (b.type === 'table') parts.push(`<table style="width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;"><tr>${b.headers.map((h) => `<th style="border:1px solid #e4e4e7;padding:6px;background:#f4f4f5;">${esc(panguText(h))}</th>`).join('')}</tr>${b.rows.map((r) => `<tr>${r.map((c) => `<td style="border:1px solid #e4e4e7;padding:6px;">${esc(panguText(c))}</td>`).join('')}</tr>`).join('')}</table>`);
+      else parts.push(`<p style="margin:0 0 13px;font-size:14.5px;line-height:1.85;color:${theme.text};">${formatInlineHtml(b.text, { accent: theme.accent, footnotes, wechat: true })}</p>`);
     }
     if (footnotes.length) parts.push(`<section style="margin-top:22px;padding-top:12px;border-top:1px solid #e5e5e5;font-size:12px;color:#71717a;"><strong>参考链接</strong>${footnotes.map((f, idx) => `<p style="margin:4px 0;word-break:break-all;">[${idx + 1}] ${esc(f.label)}: ${esc(f.url)}</p>`).join('')}</section>`);
     return `<section style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;">${parts.join('')}</section>`;
@@ -1078,6 +1150,68 @@
     }
     return out;
   }
+  /* 解析 ==金句== 为逐字符带高亮标记的折行，供 1080x1440 高清 PNG 真实绘制 4 种笔触 */
+  function wrapHighlightedLines(ctx, text, maxW) {
+    const out = [];
+    for (const para of String(panguText(text) || '').split(/\r?\n/)) {
+      if (!para.trim()) { out.push([]); continue; }
+      const chars = [];
+      const parts = para.split(/(==.+?==)/g);
+      for (const part of parts) {
+        if (part.startsWith('==') && part.endsWith('==') && part.length > 4) {
+          for (const ch of part.slice(2, -2)) chars.push({ ch, hl: true });
+        } else {
+          for (const ch of part) chars.push({ ch, hl: false });
+        }
+      }
+      let cur = [];
+      let curW = 0;
+      for (const item of chars) {
+        const w = ctx.measureText(item.ch).width;
+        if (curW + w > maxW && cur.length) { out.push(cur); cur = [item]; curW = w; }
+        else { cur.push(item); curW += w; }
+      }
+      if (cur.length) out.push(cur);
+    }
+    return out;
+  }
+
+  function drawHighlightedLine(ctx, items, x, y, fontSize, fgColor, themeKey, hlStyle) {
+    if (!items || !items.length) return;
+    // 合并连续的 hl / 非 hl 片段
+    const runs = [];
+    for (const it of items) {
+      const last = runs[runs.length - 1];
+      if (last && last.hl === it.hl) last.text += it.ch;
+      else runs.push({ hl: it.hl, text: it.ch });
+    }
+    let cx = x;
+    const isDark = themeKey === 'noir';
+    for (const run of runs) {
+      const w = ctx.measureText(run.text).width;
+      if (run.hl) {
+        ctx.save();
+        if (hlStyle === 'marker') {
+          ctx.fillStyle = isDark ? 'rgba(250, 204, 21, 0.30)' : 'rgba(250, 204, 21, 0.42)';
+          ctx.beginPath(); ctx.roundRect(cx - 4, y - fontSize * 0.88, w + 8, fontSize * 1.12, 8); ctx.fill();
+        } else if (hlStyle === 'pill') {
+          ctx.fillStyle = isDark ? 'rgba(59, 150, 255, 0.28)' : 'rgba(47, 139, 255, 0.16)';
+          ctx.beginPath(); ctx.roundRect(cx - 8, y - fontSize * 0.90, w + 16, fontSize * 1.18, 999); ctx.fill();
+        } else if (hlStyle === 'underline') {
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(cx, y + 6, w, 5);
+        } else {
+          ctx.fillStyle = isDark ? 'rgba(250, 204, 21, 0.34)' : 'rgba(250, 204, 21, 0.52)';
+          ctx.fillRect(cx - 2, y - fontSize * 0.34, w + 4, fontSize * 0.48);
+        }
+        ctx.restore();
+      }
+      ctx.fillStyle = (run.hl && hlStyle === 'pill') ? (isDark ? '#7cc0ff' : '#1d6fe8') : fgColor;
+      ctx.fillText(run.text, cx, y);
+      cx += w;
+    }
+  }
+
   async function renderCardDataUrl(card, themeKey, watermark) {
     const theme = CARD_THEMES[themeKey] || CARD_THEMES.editorial;
     const c = document.createElement('canvas'); c.width = 1080; c.height = 1440;
@@ -1097,12 +1231,20 @@
         ctx.restore(); y += boxH + 72;
       }
     } else y = card.type === 'cover' ? 280 : 210;
-    ctx.fillStyle = theme.fg;
-    ctx.font = card.type === 'cover' ? '700 66px -apple-system, "PingFang SC", sans-serif' : '700 50px -apple-system, "PingFang SC", sans-serif';
-    for (const l of wrapLines(ctx, card.heading || '', 912).slice(0, 4)) { ctx.fillText(l, 84, y); y += (card.type === 'cover' ? 88 : 68); }
+    const hSize = card.type === 'cover' ? 66 : 50;
+    ctx.font = `700 ${hSize}px -apple-system, "PingFang SC", sans-serif`;
+    for (const line of wrapHighlightedLines(ctx, card.heading || '', 912).slice(0, 4)) {
+      drawHighlightedLine(ctx, line, 84, y, hSize, theme.fg, themeKey, state.hlStyle);
+      y += (card.type === 'cover' ? 88 : 68);
+    }
     y += 28;
-    ctx.fillStyle = theme.sub; ctx.font = '400 36px -apple-system, "PingFang SC", sans-serif';
-    for (const l of wrapLines(ctx, card.body || '', 912).slice(0, 11)) { if (y > 1280) break; ctx.fillText(l, 84, y); y += 54; }
+    const bSize = 36;
+    ctx.font = `400 ${bSize}px -apple-system, "PingFang SC", sans-serif`;
+    for (const line of wrapHighlightedLines(ctx, card.body || '', 912).slice(0, 11)) {
+      if (y > 1280) break;
+      drawHighlightedLine(ctx, line, 84, y, bSize, theme.sub, themeKey, state.hlStyle);
+      y += 54;
+    }
     if (watermark && watermark.trim()) {
       ctx.strokeStyle = theme.border; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(84, 1320); ctx.lineTo(996, 1320); ctx.stroke();
       ctx.fillStyle = theme.sub; ctx.font = '500 24px -apple-system, sans-serif'; ctx.fillText(watermark.trim().slice(0, 36), 84, 1372);
@@ -1508,6 +1650,7 @@
         slot.innerHTML = `<div class="float-pop sel-glass-pill" style="left:${p.x}px;top:${p.y}px;" data-stop="true">
           <button class="is-accent" data-act="selStartAnnotate">批注</button>
           <button data-act="selStartReplace">改字</button>
+          <button data-act="selFormat" data-fmt="highlight" title="金句高亮 (==...==)">高亮</button>
           <span class="pill-div"></span>
           <button data-act="selFormat" data-fmt="bold" title="加粗"><b>B</b></button>
           <button data-act="selFormat" data-fmt="italic" title="斜体"><i>I</i></button>
@@ -1595,11 +1738,27 @@
             </div>
           </div>
           <div>
+            <div class="insp-sec-title">金句高亮笔触（==金句==）</div>
+            <div class="tile-grid-4">
+              <button class="tile tile-sm ${state.hlStyle === 'half' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="half">半高</button>
+              <button class="tile tile-sm ${state.hlStyle === 'marker' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="marker">马克</button>
+              <button class="tile tile-sm ${state.hlStyle === 'pill' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="pill">胶囊</button>
+              <button class="tile tile-sm ${state.hlStyle === 'underline' ? 'is-on' : ''}" data-act="setHlStyle" data-hl="underline">底线</button>
+            </div>
+          </div>
+          <div>
+            <div class="insp-sec-title">出版级排版</div>
+            <div class="tile-grid-2">
+              <button class="tile tile-sm ${state.panguEnabled ? 'is-on' : ''}" data-act="togglePangu" title="阅读与导出自动在中英文/数字间留白">盘古之白 ${state.panguEnabled ? '开' : '关'}</button>
+              <button class="tile tile-sm" data-act="applyPanguToDoc" ${!hasDoc ? 'disabled' : ''} title="把中英文空格整理写入当前 Markdown 源文件">写入空格</button>
+            </div>
+          </div>
+          <div>
             <div class="insp-sec-title">插入块</div>
             <div class="tile-grid-4">
               <button class="tile tile-sm" data-act="insertBlock" data-tpl="## 新章节">H2</button>
-              <button class="tile tile-sm" data-act="insertBlock" data-tpl="### 小节">H3</button>
               <button class="tile tile-sm" data-act="insertBlock" data-tpl="> 引用内容">引用</button>
+              <button class="tile tile-sm" data-act="insertBlock" data-tpl="===" title="插入 === 手动切卡分页符">分页</button>
               <button class="tile tile-sm" data-act="insertBlock" data-tpl="---">分割</button>
             </div>
           </div>
@@ -1811,7 +1970,7 @@
       const eText = range.endContainer.nodeType === 3 ? range.endContainer.nodeValue || '' : '';
       suffix = eText.slice(range.endOffset, range.endOffset + 12);
     } catch {}
-    const pillW = 292;
+    const pillW = 344;
     const preferTop = rect.top > 92 ? rect.top - 46 : rect.bottom + 8;
     justOpenedSelAt = Date.now();
     state.diffPop = null;
@@ -1989,13 +2148,49 @@
       savePref('style', state.readStyle);
       return renderOverlay();
     }
+    if (act === 'setHlStyle') {
+      state.hlStyle = el.getAttribute('data-hl') || 'half';
+      document.documentElement.setAttribute('data-hl', state.hlStyle);
+      savePref('hl', state.hlStyle);
+      renderOverlay();
+      return renderMainPreserveScroll();
+    }
+    if (act === 'togglePangu') {
+      state.panguEnabled = !state.panguEnabled;
+      savePref('pangu', state.panguEnabled ? '1' : '0');
+      renderOverlay();
+      return renderMainPreserveScroll();
+    }
+    if (act === 'applyPanguToDoc') {
+      const cur = getActiveDoc();
+      setActiveDocField('title', panguLine(cur.title));
+      setActiveDocField('markdown', panguMarkdown(cur.markdown));
+      scheduleAutoSave(true);
+      state.overlay = '';
+      renderOverlay();
+      renderMainPreserveScroll();
+      showToast('已整理中英文盘古之白并保存');
+      return;
+    }
     if (act === 'zoomDelta') {
       state.zoom = Math.max(85, Math.min(130, state.zoom + Number(el.getAttribute('data-delta') || 0)));
       document.documentElement.style.setProperty('--zoom', String(state.zoom / 100));
       savePref('zoom', state.zoom);
       return renderOverlay();
     }
-    if (act === 'insertBlock') { state.overlay = ''; renderOverlay(); return appendBlockMarkdown(el.getAttribute('data-tpl') || ''); }
+    if (act === 'insertBlock') {
+      const tpl = el.getAttribute('data-tpl') || '';
+      state.overlay = ''; renderOverlay();
+      if (tpl === '===') {
+        const cur = getActiveDoc();
+        setActiveDocField('markdown', cur.markdown.trim() ? `${cur.markdown.trim()}\n\n===` : '===');
+        scheduleAutoSave();
+        state.mode = 'write'; state.rawMode = false; state.editingBlockIdx = -1;
+        renderMain();
+        return showToast('已插入手动分页符 ===（导出套卡将按此断页）');
+      }
+      return appendBlockMarkdown(tpl);
+    }
     if (act === 'jumpBlock') {
       const idx = Number(el.getAttribute('data-idx'));
       state.activeBlockIdx = idx;
@@ -2013,8 +2208,23 @@
     if (act === 'selStartReplace' && state.selPop) { state.selPop.mode = 'replace'; state.selPop.x = Math.max(10, Math.min(window.innerWidth - 332, state.selPop.x)); return renderBubble(); }
     if (act === 'selFormat' && state.selPop) {
       const fmt = el.getAttribute('data-fmt');
-      const wrap = fmt === 'bold' ? `**${state.selPop.quote}**` : fmt === 'italic' ? `*${state.selPop.quote}*` : `\`${state.selPop.quote}\``;
-      if (replaceSelectedTextLocally(state.selPop.quote, wrap, state.selPop.prefix, state.selPop.suffix)) { state.selPop = null; renderBubble(); renderMainPreserveScroll(); }
+      const q = state.selPop.quote;
+      let next = q;
+      if (fmt === 'highlight') {
+        // 如果原文两端已是 ==...== 则切换取消，否则加上 ==...== 金句高亮
+        const curMd = getActiveDoc().markdown;
+        if (curMd.includes(`==${q}==`)) {
+          if (replaceSelectedTextLocally(`==${q}==`, q)) { state.selPop = null; renderBubble(); renderMainPreserveScroll(); showToast('已取消金句高亮'); }
+          return;
+        }
+        next = `==${q}==`;
+      } else if (fmt === 'bold') next = `**${q}**`;
+      else if (fmt === 'italic') next = `*${q}*`;
+      else next = `\`${q}\``;
+      if (replaceSelectedTextLocally(q, next, state.selPop.prefix, state.selPop.suffix)) {
+        state.selPop = null; renderBubble(); renderMainPreserveScroll();
+        if (fmt === 'highlight') showToast('已标为金句高亮（Aa 中可切 4 种笔触）');
+      }
       return;
     }
     if (act === 'selCopy' && state.selPop) { const q = state.selPop.quote; state.selPop = null; renderBubble(); return copyText(q, '已复制选中文字'); }
@@ -2204,7 +2414,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.2.1' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.3.0' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);

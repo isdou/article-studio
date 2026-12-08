@@ -15,7 +15,42 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-export const SERVER_VERSION = '3.2.1';
+export const SERVER_VERSION = '3.3.0';
+
+/**
+ * 盘古之白：在中日韩汉字与英文/数字之间自动插入 1 个半角空格
+ * 严格跳过代码围栏、行内代码与 URL/asset 链接，避免破坏代码与链接。
+ */
+export function applyPanguSpacing(markdown) {
+  const CJK = '\\u4e00-\\u9fff\\u3400-\\u4dbf';
+  const ANS = 'A-Za-z0-9';
+  const reLeft = new RegExp(`([${CJK}])([${ANS}])`, 'g');
+  const reRight = new RegExp(`([${ANS}])([${CJK}])`, 'g');
+
+  function formatLineSegment(seg) {
+    // 保护行内代码与 Markdown 链接目标 (...://...)
+    const parts = seg.split(/(`[^`]+`|\[[^\]]+\]\([^)]+\)|https?:\/\/\S+|asset:\/\/\S+)/g);
+    return parts
+      .map((part, idx) => {
+        if (idx % 2 === 1) return part;
+        return part.replace(reLeft, '$1 $2').replace(reRight, '$1 $2');
+      })
+      .join('');
+  }
+
+  const lines = String(markdown || '').split(/\r?\n/);
+  let inFence = false;
+  return lines
+    .map((line) => {
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        return line;
+      }
+      if (inFence) return line;
+      return formatLineSegment(line);
+    })
+    .join('\n');
+}
 
 const HOME = os.homedir();
 const SKILLS_CACHE_TTL_MS = 60_000;

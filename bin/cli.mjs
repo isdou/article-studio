@@ -44,9 +44,9 @@ const cmd = args.find((a) => !a.startsWith('-')) || 'install';
 function readVersion() {
   try {
     const meta = JSON.parse(readFileSync(join(PKG_ROOT, 'plugin.json'), 'utf8'));
-    return meta.version || '3.2.1';
+    return meta.version || '3.3.0';
   } catch {
-    return '3.2.1';
+    return '3.3.0';
   }
 }
 
