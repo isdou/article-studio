@@ -23,7 +23,7 @@ import {
 } from './updater.mjs';
 
 const ENGINE_PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const SERVER_VERSION = '3.6.3';
+export const SERVER_VERSION = '3.6.4';
 
 /**
  * 盘古之白：在中日韩汉字与英文/数字之间自动插入 1 个半角空格

@@ -1674,8 +1674,6 @@
   /* =========================================================================
    * 4. 防偷袭左聊分发器（按稿件记录任务生命周期）
    * ========================================================================= */
-  const QUIET_PROTOCOL = '（执行完工具回填右侧画布后，左侧对话仅回复 1 行简短状态确认即可，不要把全文重复输出到对话里。）';
-
   function openDispatch(job) {
     state.dispatchJob = job; state.overlay = 'dispatch'; renderOverlay();
     setTimeout(() => { const inp = document.getElementById('dispatch-note'); if (inp) inp.focus(); }, 0);
@@ -1684,8 +1682,7 @@
     const job = state.dispatchJob; if (!job) return;
     const extraNote = (document.getElementById('dispatch-note')?.value || '').trim();
     const parts = [job.prompt];
-    if (extraNote) parts.push(`补充说明：\n${extraNote}`);
-    parts.push(QUIET_PROTOCOL);
+    if (extraNote) parts.push(`补充要求：${extraNote}`);
     const fullPrompt = parts.join('\n\n');
     const targetKey = job.isNew ? '__new__' : currentJobKey();
     state.overlay = ''; state.dispatchJob = null; renderOverlay();
@@ -2486,7 +2483,7 @@
           </div>
           <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--fg-3);">
-              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.3')}</span>
+              <span>Article Studio · v${esc(state.updateInfo?.currentVersion || '3.6.4')}</span>
               <span>${state.updateInfo?.status === 'updated'
                 ? `已装 v${esc(state.updateInfo.latestVersion)}`
                 : state.updateInfo?.status === 'available'
@@ -2662,16 +2659,11 @@
     const list = anns.map((a, i) => `${i + 1}. 「${a.quote}」\n   → ${a.comment}`).join('\n');
     const summary = state.annSummaryPrompt.trim();
     const isEn = state.activeLang === 'en';
-    const sessionHint = state.sessionId ? `，sessionId=${state.sessionId}` : '';
-    const mustRead = (state.dirtyForHost || isEn)
-      ? `（修改前务必先调用 \`get_current_article({ lang: "${isEn ? 'en' : 'default'}" })\` 核对最新全文）`
-      : '（若尚未读取全文，先调 `get_current_article`）';
+    const titleText = cur.title || '未命名文章';
     return [
-      `[Article Studio · 划线修改（${anns.length} 处${isEn ? ' · EN' : ''}）]`,
-      `文章：《${cur.title || '未命名文章'}》（articleId=${state.article.id || 'current'}${sessionHint}）${mustRead}`,
-      `划线与批注：\n${list}`,
-      summary ? `整体补充：\n${summary}` : '',
-      `请优先调用 \`patch_article\` 精准替换受影响片段（传入 \`sessionId\`、\`articleId\`、\`lang: "${isEn ? 'en' : 'default'}"\` 与 \`edits: [{ find, replace }]\`），生成新版本并在完成后仅回复 1 行简短确认（若部分未匹配请如实报告），勿在对话里重复输出全文。`
+      `帮我按这 ${anns.length} 处批注修改《${titleText}》${isEn ? '（英文版）' : ''}：`,
+      list,
+      summary ? `整体要求：${summary}` : ''
     ].filter(Boolean).join('\n\n');
   }
 
@@ -3095,7 +3087,7 @@
       return;
     }
     if (act === 'checkUpdateNow') {
-      state.updateInfo = Object.assign({ currentVersion: '3.6.3', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
+      state.updateInfo = Object.assign({ currentVersion: '3.6.4', autoUpdate: true }, state.updateInfo || {}, { status: 'checking', error: '' });
       renderOverlay();
       const res = await callServer('checkUpdate', { force: true });
       if (res && res.updateInfo) state.updateInfo = res.updateInfo;
@@ -3103,7 +3095,7 @@
       if (res && res.ok) {
         if (res.updated) showToast(`已自动更新至 v${res.updateInfo.latestVersion}，重开画布即可生效`);
         else if (res.hasUpdate) showToast(`发现新版 v${res.updateInfo.latestVersion}`);
-        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.3'}`);
+        else showToast(`当前已是最新版本 v${state.updateInfo?.currentVersion || '3.6.4'}`);
       } else {
         showToast(res?.error || '检查更新失败，请稍后重试', 'err');
       }
@@ -3336,36 +3328,42 @@
     }
     if (act === 'askTranslateEn' || act === 'askSyncEn') {
       const isSync = act === 'askSyncEn' || Boolean(state.article.translations?.en?.markdown);
+      const t = state.article.title || '未命名文章';
       return openDispatch({
         title: isSync ? '同步更新英文版' : '译为地道英文版', allowNote: true,
         notePlaceholder: '可选：指定英文读者风格（如 Substack / Hacker News）…', pendingLabel: '翻译英文版',
-        prompt: [`[Article Studio · ${isSync ? '增量同步更新英文版' : '译为地道英文版'}]`, `目标文章：《${state.article.title || '未命名文章'}》（articleId=${state.article.id || 'current'}）。`, '请先调用 `get_current_article({ lang: "default" })` 读取最新中文主稿，意译为母语级地道英文（保持观点锋利与 Markdown 结构），完成后调用 `open_article_studio({ articleId, title, markdown, lang: "en", note: "英文版" })` 回填。'].join('\n\n')
+        prompt: isSync
+          ? `中文主稿更新了，帮我同步更新《${t}》的英文版，放到右侧英文视图里。`
+          : `帮我把《${t}》意译成地道母语级英文版，保留中文主稿，放到右侧英文视图里。`
       });
     }
     if (act === 'askAiImages') {
       const cur = getActiveDoc();
       return openDispatch({
         title: '让左侧 AI 配图', allowNote: true, notePlaceholder: '可选：说明画风、比例或配图数量…', pendingLabel: '生成配图',
-        prompt: [`[Article Studio · 为文章生成配图]`, `文章：《${cur.title || '未命名文章'}》（articleId=${state.article.id || 'current'}）。`, '请调用本机合适的生图工具为本文生成配图（png/jpg/webp），完成后调用 `open_article_studio({ articleId, images: ["/abs/path/img.png"], note: "已添加配图" })` 回填右侧画布。'].join('\n\n')
+        prompt: `帮我给《${cur.title || '未命名文章'}》生成几张契合主题的配图，放回右侧画布。`
       });
     }
     if (act === 'quickSeo') {
       return openDispatch({
         isNew: true, title: '读当前项目写新稿', allowNote: true, notePlaceholder: '可选：目标关键词、角度或受众（留空自动读源码起稿）…', pendingLabel: '读项目写稿',
-        prompt: '[Article Studio · 读当前项目写文章]\n\n请读取当前工作区真实源码、路由与文档，写一篇准确无 AI 腔的产品或 SEO 长文。完成后调用 `open_article_studio({ mode: "new", title, markdown, note: "初稿" })` 推到右侧画布。'
+        prompt: '读一下当前项目的真实源码与文档，帮我写一篇自然无 AI 腔的产品介绍长文，放到右侧画布。'
       });
     }
     if (act === 'quickChat') {
       return openDispatch({
         isNew: true, title: '将当前对话整理成新稿', allowNote: true, notePlaceholder: '可选：补充侧重点…', pendingLabel: '整理对话成文',
-        prompt: '[Article Studio · 整理对话成文]\n\n请把刚才对话中的核心结论、踩坑复盘与关键细节整理成结构清晰、口语自然的可发布长文。完成后调用 `open_article_studio({ mode: "new", title, markdown, note: "对话整理初稿" })` 推到右侧画布。'
+        prompt: '把我们刚才聊的核心结论和细节整理成一篇结构清晰的文章，放到右侧画布。'
       });
     }
     if (act === 'askWriteProject') {
       const rel = (document.getElementById('pub-proj-path')?.value || '').trim();
+      const t = getActiveDoc().title || '未命名文章';
       return openDispatch({
         title: '写入当前代码仓库', allowNote: false, pendingLabel: '写入当前项目',
-        prompt: [`[Article Studio · 写入当前项目${state.activeLang === 'en' ? '（EN）' : ''}]`, rel ? `请先调用 \`get_current_article\` 获取最新定稿并写入 \`${rel}\`（按项目规范补齐文档头部信息）。` : '请先调用 `get_current_article` 获取最新定稿，检查当前项目博客/文档目录规范后写入合适路径并告知文件路径。'].join('\n\n')
+        prompt: rel
+          ? `把右侧《${t}》${state.activeLang === 'en' ? '（英文版）' : ''}的最新定稿写入项目路径 \`${rel}\`。`
+          : `把右侧《${t}》${state.activeLang === 'en' ? '（英文版）' : ''}的最新定稿按当前项目目录规范写入仓库，并告诉我文件路径。`
       });
     }
     if (act === 'dispatchCopy') return executeDispatch('copy');
@@ -3503,7 +3501,7 @@
   (async () => {
     renderMain();
     try {
-      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.3' }, appCapabilities: {} });
+      const initRes = await postRpc('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'Article Studio', version: '3.6.4' }, appCapabilities: {} });
       connected = true;
       state.canMessageHost = Boolean(initRes?.hostCapabilities?.message);
       state.canUpdateContext = Boolean(initRes?.hostCapabilities?.updateModelContext);
