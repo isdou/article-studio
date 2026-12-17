@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Article Studio — 左聊右活页纸 AI 写作与排版工作台 | Antigravity MCP App</title>
+    <meta name="description" content="Article Studio 是专为 Google Antigravity 打造的零依赖双栏写作 MCP App：左侧对话起稿，右侧活页纸双击原地改字、划线批注局部微 Diff 验收、显性版本快照、双语互译与多平台排版导出（微信公众号 / X / 小红书 / Markdown）。" />
+    <meta name="keywords" content="Article Studio,Antigravity 写作插件,Antigravity MCP App,AI 写作工作台,微信公众号排版,Markdown 写作,划线批注,局部 Diff,双语写作" />
+    <link rel="canonical" href="https://article.isdou.dev/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://article.isdou.dev/" />
+    <link rel="alternate" hreflang="en" href="https://article.isdou.dev/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://article.isdou.dev/" />
+    <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:site_name" content="Article Studio · isdou" />
+    <meta property="og:title" content="Article Studio — 左聊右活页纸 AI 写作与排版工作台 | Antigravity MCP App" />
+    <meta property="og:description" content="Article Studio 是专为 Google Antigravity 打造的零依赖双栏写作 MCP App：左侧对话起稿，右侧活页纸双击原地改字、划线批注局部微 Diff 验收、显性版本快照、双语互译与多平台排版导出（微信公众号 / X / 小红书 / Markdown）。" />
+    <meta property="og:url" content="https://article.isdou.dev/" />
+    <meta property="og:image" content="https://colab.isdou.dev/hero.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Article Studio — 左聊右活页纸 AI 写作与排版工作台 | Antigravity MCP App" />
+    <meta name="twitter:description" content="Article Studio 是专为 Google Antigravity 打造的零依赖双栏写作 MCP App：左侧对话起稿，右侧活页纸双击原地改字、划线批注局部微 Diff 验收、显性版本快照、双语互译与多平台排版导出（微信公众号 / X / 小红书 / Markdown）。" />
+    <meta name="twitter:image" content="https://colab.isdou.dev/hero.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <style>:root { --brand-accent: #2f8bff; --brand-accent-strong: #1a73e8; }</style>
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://article.isdou.dev/#software",
+      "name": "Article Studio",
+      "alternateName": [
+        "article-studio",
+        "Article Studio MCP App"
+      ],
+      "description": "Article Studio 是专为 Google Antigravity 打造的零依赖双栏写作 MCP App：左侧对话起稿，右侧活页纸双击原地改字、划线批注局部微 Diff 验收、显性版本快照、双语互译与多平台排版导出（微信公众号 / X / 小红书 / Markdown）。",
+      "url": "https://article.isdou.dev/",
+      "downloadUrl": "https://github.com/isdou/article-studio/releases",
+      "softwareVersion": "3.7.0",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Windows, Linux",
+      "inLanguage": [
+        "zh-CN",
+        "en"
+      ],
+      "license": "https://github.com/isdou/article-studio/blob/main/LICENSE",
+      "featureList": [
+        "开纸即写 · 双击原地改: 打开就是一张可打字的活页纸，可直接敲字、拖入 .md 或图片，也可让左侧 AI 读当前项目代码起稿；阅读态下双击任意段落原地微调，滚动条纹丝不动。",
+        "划线批注 · 单条绿底微 Diff: 拖选文字浮出不抢焦点的迷你条（批注 / 改字 / 复制），原生 Cmd+C 100% 畅通；AI 按批注局部修改后绿底高亮差异，支持逐条保留或撤回。",
+        "显性版本快照 · 多平台导出: 按 Session 文件夹隔离文章与历史版本，随时对照旧版；定稿后支持配图落位、中英双语切换与微信公众号、小红书、X/Twitter、Markdown 导出。"
+      ],
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "author": {
+        "@type": "Person",
+        "@id": "https://isdou.com/#chaselyn",
+        "name": "Chaselyn",
+        "alternateName": "isdou",
+        "url": "https://isdou.com/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "@id": "https://isdou.com/#isdou",
+        "name": "isdou",
+        "url": "https://isdou.com/"
+      },
+      "sameAs": [
+        "https://github.com/isdou/article-studio",
+        "https://www.npmjs.com/package/article-studio"
+      ]
+    },
+    {
+      "@type": "HowTo",
+      "@id": "https://article.isdou.dev/#install",
+      "name": "10 秒安装 Article Studio 到 Antigravity",
+      "totalTime": "PT1M",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "name": "运行一键安装命令",
+          "text": "在终端执行 npx -y article-studio 或 curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash。"
+        },
+        {
+          "@type": "HowToStep",
+          "name": "打开右侧画布",
+          "text": "在 Antigravity 右侧边栏「+」菜单打开 Article Studio，或在对话中直接让 AI 起草文章自动推至画布。"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://article.isdou.dev/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Article Studio 的文稿存在哪里？会上传云端吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "所有文稿、版本快照与本地配图全部保存在本机数据目录，按对话 Session 隔离，绝不上传第三方云端服务器。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "为什么强调「局部微 Diff」而不是整篇重写？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "通过 patch_article 工具只替换命中的句子片段，并在右侧绿底高亮微 Diff 让你逐条决定保留或撤回，彻底避免 AI 改稿时顺手把其他写好的段落改崩。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "支持哪些平台导出？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "内置微信公众号富文本排版、纯 Markdown、中英双语以及适合 X/Twitter 和小红书的分段样式切换。"
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="./"><img src="./logo.svg" alt="Article Studio Logo" /><span>Article Studio</span></a>
+        <nav class="nav" aria-label="主导航">
+          <a class="hide-sm" href="#features">核心能力</a>
+          <a class="hide-sm" href="#specs">功能清单</a>
+          <a class="hide-sm" href="#install">快速安装</a>
+          <a class="hide-sm" href="#faq">FAQ</a>
+          <a href="https://github.com/isdou/article-studio">GitHub</a>
+          <a class="lang-pill" href="./en/">EN</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="hero">
+        <div class="hero-badge">Antigravity MCP App · 零依赖 · MIT 开源</div>
+        <h1>左侧 AI 旁边的一张「共享活页纸」</h1>
+        <p class="subtitle">专为 Google Antigravity 打造的独立写作、划线微调与多平台发布 MCP App：双击原地改字、单条绿底微 Diff 验收、像 Git 一样保存历史版本，定稿后一键排版导出。</p>
+
+        <div class="install-box">
+          <code class="install-cmd" id="install-cmd">npx -y article-studio</code>
+          <button class="btn btn-primary" type="button" id="copy-btn">复制安装命令</button>
+        </div>
+
+        <div class="hero-actions">
+          <a class="btn btn-ghost" href="https://github.com/isdou/article-studio">GitHub</a>
+          <a class="btn btn-ghost" href="https://www.npmjs.com/package/article-studio">npm</a>
+          <a class="btn btn-ghost" href="./llms.txt">llms.txt</a>
+          <a class="btn btn-ghost" href="https://isdou.dev/">isdou.dev</a>
+        </div>
+
+        
+      </section>
+
+      <section id="features">
+        <h2>为什么用 Article Studio？</h2>
+        <p class="section-lead">砍掉一切重型后台与多层顶栏，在 450px 侧栏里把 90% 的视野留给文字本身。</p>
+        <div class="cards-3">
+          <article class="card"><h3>开纸即写 · 双击原地改</h3><p>打开就是一张可打字的活页纸，可直接敲字、拖入 .md 或图片，也可让左侧 AI 读当前项目代码起稿；阅读态下双击任意段落原地微调，滚动条纹丝不动。</p></article>
+          <article class="card"><h3>划线批注 · 单条绿底微 Diff</h3><p>拖选文字浮出不抢焦点的迷你条（批注 / 改字 / 复制），原生 Cmd+C 100% 畅通；AI 按批注局部修改后绿底高亮差异，支持逐条保留或撤回。</p></article>
+          <article class="card"><h3>显性版本快照 · 多平台导出</h3><p>按 Session 文件夹隔离文章与历史版本，随时对照旧版；定稿后支持配图落位、中英双语切换与微信公众号、小红书、X/Twitter、Markdown 导出。</p></article>
+        </div>
+      </section>
+
+      <section id="specs">
+        <h2>核心 MCP 工具与工作流</h2>
+        <p class="section-lead">基于零外部依赖的 Node.js 20+ 本地 MCP Server 与交互式单文件 HTML 画布构建。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>MCP 工具 / 模块</th><th>作用</th><th>特点</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>open_article_studio</td><td>打开右侧活页纸画布并推送/创建文章</td><td>按 Conversation ID 自动隔离 Session 文件夹</td></tr>
+              <tr><td>get_current_article</td><td>读取当前画布最新正文与元数据</td><td>确保 AI 改稿严格基于最新人工编辑版本</td></tr>
+              <tr><td>patch_article</td><td>基于 find/replace 局部精准改稿</td><td>自动生成新版本并触发右侧绿底微 Diff 逐条验收</td></tr>
+              <tr><td>article_studio_rpc</td><td>画布内版本管理、导出与样式切换 RPC</td><td>纯本地执行，零对话上下文 Token 消耗</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="install">
+        <h2>10 秒快速安装</h2>
+        <p class="section-lead">支持 macOS / Linux / Windows，仅需 Node.js 20+ 与 Google Antigravity，零外部 npm 运行依赖。</p>
+        <div class="card">
+          <h3>方式一：npm 一行命令（推荐）</h3><div class="code-block">npx -y article-studio</div>
+          <h3>方式二：GitHub 脚本安装</h3><div class="code-block">curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash</div>
+          <p>安装完成后打开 Antigravity → 右侧边栏「+」选择 Article Studio 即可；卸载执行 npx -y article-studio uninstall。</p>
+        </div>
+      </section>
+
+      <section id="faq">
+        <h2>常见问题（FAQ）</h2>
+        <div class="faq-list">
+          <article class="faq-item"><h3>Article Studio 的文稿存在哪里？会上传云端吗？</h3><p>所有文稿、版本快照与本地配图全部保存在本机数据目录，按对话 Session 隔离，绝不上传第三方云端服务器。</p></article>
+          <article class="faq-item"><h3>为什么强调「局部微 Diff」而不是整篇重写？</h3><p>通过 patch_article 工具只替换命中的句子片段，并在右侧绿底高亮微 Diff 让你逐条决定保留或撤回，彻底避免 AI 改稿时顺手把其他写好的段落改崩。</p></article>
+          <article class="faq-item"><h3>支持哪些平台导出？</h3><p>内置微信公众号富文本排版、纯 Markdown、中英双语以及适合 X/Twitter 和小红书的分段样式切换。</p></article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <span>© 2026 <a href="https://isdou.com/">isdou (Chaselyn)</a> · Article Studio (MIT)</span>
+        <div class="footer-links">
+          <a href="./en/">English</a>
+          <a href="https://github.com/isdou/article-studio">GitHub</a>
+          <a href="https://www.npmjs.com/package/article-studio">npm</a>
+          <a href="./llms.txt">llms.txt</a>
+          <a href="./llms-full.txt">llms-full.txt</a>
+          <a href="./sitemap.xml">sitemap.xml</a>
+          <a href="https://isdou.dev/">isdou.dev</a>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      const btn = document.getElementById('copy-btn');
+      const cmd = document.getElementById('install-cmd')?.textContent?.trim() || '';
+      btn?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(cmd);
+          btn.textContent = '已复制 ✓';
+          setTimeout(() => (btn.textContent = '复制安装命令'), 1800);
+        } catch {
+          btn.textContent = '请手动复制';
+        }
+      });
+    </script>
+  </body>
+</html>

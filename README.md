@@ -18,6 +18,12 @@
 </p>
 
 <p>
+  <a href="https://article.isdou.dev/"><b>中文官网</b></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="https://article.isdou.dev/en/"><b>English Site</b></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="./README.en.md"><b>English README</b></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="#10-秒快速安装"><b>快速安装</b></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="https://github.com/isdou/article-studio/releases/latest">下载最新版</a>

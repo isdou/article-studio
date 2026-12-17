@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Article Studio — Split-Pane AI Writing &amp; Inline Diff Canvas | Antigravity MCP App</title>
+    <meta name="description" content="Zero-dependency Antigravity MCP App writing workbench: draft with AI in chat, edit inline on a shared loose-leaf canvas, review granular micro-diffs from highlights, track explicit version snapshots, and export for WeChat, X, Xiaohongshu, and Markdown." />
+    <meta name="keywords" content="Article Studio,Antigravity MCP App,AI writing workbench,inline diff editor,Markdown writing plugin,Model Context Protocol,zero dependency MCP" />
+    <link rel="canonical" href="https://article.isdou.dev/en/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://article.isdou.dev/" />
+    <link rel="alternate" hreflang="en" href="https://article.isdou.dev/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://article.isdou.dev/" />
+    <link rel="icon" type="image/svg+xml" href="../logo.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+    <meta property="og:site_name" content="Article Studio · isdou" />
+    <meta property="og:title" content="Article Studio — Split-Pane AI Writing &amp; Inline Diff Canvas | Antigravity MCP App" />
+    <meta property="og:description" content="Zero-dependency Antigravity MCP App writing workbench: draft with AI in chat, edit inline on a shared loose-leaf canvas, review granular micro-diffs from highlights, track explicit version snapshots, and export for WeChat, X, Xiaohongshu, and Markdown." />
+    <meta property="og:url" content="https://article.isdou.dev/en/" />
+    <meta property="og:image" content="https://colab.isdou.dev/hero.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Article Studio — Split-Pane AI Writing &amp; Inline Diff Canvas | Antigravity MCP App" />
+    <meta name="twitter:description" content="Zero-dependency Antigravity MCP App writing workbench: draft with AI in chat, edit inline on a shared loose-leaf canvas, review granular micro-diffs from highlights, track explicit version snapshots, and export for WeChat, X, Xiaohongshu, and Markdown." />
+    <meta name="twitter:image" content="https://colab.isdou.dev/hero.png" />
+    <link rel="stylesheet" href="../style.css" />
+    <style>:root { --brand-accent: #2f8bff; --brand-accent-strong: #1a73e8; }</style>
+    <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://article.isdou.dev/en/#software",
+      "name": "Article Studio",
+      "alternateName": [
+        "article-studio",
+        "Article Studio MCP App"
+      ],
+      "description": "Zero-dependency Antigravity MCP App writing workbench: draft with AI in chat, edit inline on a shared loose-leaf canvas, review granular micro-diffs from highlights, track explicit version snapshots, and export for WeChat, X, Xiaohongshu, and Markdown.",
+      "url": "https://article.isdou.dev/en/",
+      "downloadUrl": "https://github.com/isdou/article-studio/releases",
+      "softwareVersion": "3.7.0",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Windows, Linux",
+      "inLanguage": [
+        "en",
+        "zh-CN"
+      ],
+      "license": "https://github.com/isdou/article-studio/blob/main/LICENSE",
+      "featureList": [
+        "Instant Canvas & Double-Click Inline Edit: Open straight into a clean writing sheet, drop in .md files or images, or draft from workspace code. Double-click any paragraph in reading mode to tweak text in place without losing scroll position.",
+        "Highlight Annotations & Granular Micro-Diffs: Select text for a non-intrusive floating bar (Annotate / Quick Fix / Copy) without hijacking Cmd+C. AI edits apply surgically via find/replace with green diff highlights you accept or revert individually.",
+        "Explicit Version Snapshots & Multi-Platform Export: Isolate drafts per conversation session with code-like version history, bilingual switching, image placement, and ready-to-paste exports for Markdown, WeChat, X/Twitter, and Xiaohongshu."
+      ],
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "author": {
+        "@type": "Person",
+        "@id": "https://isdou.com/#chaselyn",
+        "name": "Chaselyn",
+        "alternateName": "isdou",
+        "url": "https://isdou.com/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "@id": "https://isdou.com/#isdou",
+        "name": "isdou",
+        "url": "https://isdou.com/"
+      },
+      "sameAs": [
+        "https://github.com/isdou/article-studio",
+        "https://www.npmjs.com/package/article-studio"
+      ]
+    },
+    {
+      "@type": "HowTo",
+      "@id": "https://article.isdou.dev/en/#install",
+      "name": "Install Article Studio in 10 seconds",
+      "totalTime": "PT1M",
+      "step": [
+        {
+          "@type": "HowToStep",
+          "name": "Run installer",
+          "text": "Run npx -y article-studio (or curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash)."
+        },
+        {
+          "@type": "HowToStep",
+          "name": "Open side-pane canvas",
+          "text": "Open Antigravity, click + in the side pane, and select Article Studio — or simply ask AI to draft an article."
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://article.isdou.dev/en/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Where are my drafts stored?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "All articles, version history snapshots, and images are stored locally on your machine under your plugin data folder, isolated per conversation session."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does granular micro-diff review work?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Instead of rewriting whole drafts, AI calls patch_article with exact find/replace edits, generating a new snapshot where every changed phrase can be accepted or reverted individually."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it require any external dependencies or paid APIs?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Article Studio is MIT-licensed with zero external npm runtime dependencies and uses your existing Antigravity conversation model."
+          }
+        }
+      ]
+    }
+  ]
+}
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="./"><img src="../logo.svg" alt="Article Studio Logo" /><span>Article Studio</span></a>
+        <nav class="nav" aria-label="Main Navigation">
+          <a class="hide-sm" href="#features">Features</a>
+          <a class="hide-sm" href="#specs">Capabilities</a>
+          <a class="hide-sm" href="#install">Install</a>
+          <a class="hide-sm" href="#faq">FAQ</a>
+          <a href="https://github.com/isdou/article-studio">GitHub</a>
+          <a class="lang-pill" href="../">中文</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="hero">
+        <div class="hero-badge">Antigravity MCP App · Zero Dependencies · MIT</div>
+        <h1>A Shared Loose-Leaf Writing Canvas Next to Your AI</h1>
+        <p class="subtitle">Zero-dependency writing, inline annotation, granular micro-diff review, versioned snapshots, and multi-platform publishing workbench built for Google Antigravity.</p>
+
+        <div class="install-box">
+          <code class="install-cmd" id="install-cmd">npx -y article-studio</code>
+          <button class="btn btn-primary" type="button" id="copy-btn">Copy Command</button>
+        </div>
+
+        <div class="hero-actions">
+          <a class="btn btn-ghost" href="https://github.com/isdou/article-studio">GitHub</a>
+          <a class="btn btn-ghost" href="https://www.npmjs.com/package/article-studio">npm</a>
+          <a class="btn btn-ghost" href="../llms.txt">llms.txt</a>
+          <a class="btn btn-ghost" href="https://isdou.dev/">isdou.dev</a>
+        </div>
+
+        
+      </section>
+
+      <section id="features">
+        <h2>Why Article Studio?</h2>
+        <p class="section-lead">Strips away heavy CMS chrome so 90% of a 450px side pane stays dedicated to your words.</p>
+        <div class="cards-3">
+          <article class="card"><h3>Instant Canvas &amp; Double-Click Inline Edit</h3><p>Open straight into a clean writing sheet, drop in .md files or images, or draft from workspace code. Double-click any paragraph in reading mode to tweak text in place without losing scroll position.</p></article>
+          <article class="card"><h3>Highlight Annotations &amp; Granular Micro-Diffs</h3><p>Select text for a non-intrusive floating bar (Annotate / Quick Fix / Copy) without hijacking Cmd+C. AI edits apply surgically via find/replace with green diff highlights you accept or revert individually.</p></article>
+          <article class="card"><h3>Explicit Version Snapshots &amp; Multi-Platform Export</h3><p>Isolate drafts per conversation session with code-like version history, bilingual switching, image placement, and ready-to-paste exports for Markdown, WeChat, X/Twitter, and Xiaohongshu.</p></article>
+        </div>
+      </section>
+
+      <section id="specs">
+        <h2>MCP Tools &amp; Architecture</h2>
+        <p class="section-lead">Powered by a zero-dependency Node.js 20+ local MCP server and single-file interactive HTML canvas.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>MCP Tool</th><th>Purpose</th><th>Highlights</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>open_article_studio</td><td>Push a draft or open the side-pane canvas</td><td>Isolated per conversation session folder</td></tr>
+              <tr><td>get_current_article</td><td>Read latest canvas content and metadata</td><td>Keeps AI synced with manual inline edits</td></tr>
+              <tr><td>patch_article</td><td>Apply targeted find/replace edits</td><td>Creates a new version snapshot and inline micro-diffs</td></tr>
+              <tr><td>article_studio_rpc</td><td>Local canvas RPC for snapshots, styles &amp; export</td><td>Zero LLM chat token overhead</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="install">
+        <h2>10-Second Install</h2>
+        <p class="section-lead">Works on macOS, Linux, and Windows with Node.js 20+ and Google Antigravity — zero external runtime dependencies.</p>
+        <div class="card">
+          <h3>Option 1: npm one-liner (recommended)</h3><div class="code-block">npx -y article-studio</div>
+          <h3>Option 2: Shell installer</h3><div class="code-block">curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash</div>
+          <p>Open Antigravity → side pane + menu → Article Studio. Uninstall anytime with npx -y article-studio uninstall.</p>
+        </div>
+      </section>
+
+      <section id="faq">
+        <h2>FAQ</h2>
+        <div class="faq-list">
+          <article class="faq-item"><h3>Where are my drafts stored?</h3><p>All articles, version history snapshots, and images are stored locally on your machine under your plugin data folder, isolated per conversation session.</p></article>
+          <article class="faq-item"><h3>How does granular micro-diff review work?</h3><p>Instead of rewriting whole drafts, AI calls patch_article with exact find/replace edits, generating a new snapshot where every changed phrase can be accepted or reverted individually.</p></article>
+          <article class="faq-item"><h3>Does it require any external dependencies or paid APIs?</h3><p>No. Article Studio is MIT-licensed with zero external npm runtime dependencies and uses your existing Antigravity conversation model.</p></article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <span>© 2026 <a href="https://isdou.com/">isdou (Chaselyn)</a> · Article Studio (MIT)</span>
+        <div class="footer-links">
+          <a href="../">中文</a>
+          <a href="https://github.com/isdou/article-studio">GitHub</a>
+          <a href="https://www.npmjs.com/package/article-studio">npm</a>
+          <a href="../llms.txt">llms.txt</a>
+          <a href="../llms-full.txt">llms-full.txt</a>
+          <a href="../sitemap.xml">sitemap.xml</a>
+          <a href="https://isdou.dev/">isdou.dev</a>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      const btn = document.getElementById('copy-btn');
+      const cmd = document.getElementById('install-cmd')?.textContent?.trim() || '';
+      btn?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(cmd);
+          btn.textContent = 'Copied ✓';
+          setTimeout(() => (btn.textContent = 'Copy Command'), 1800);
+        } catch {
+          btn.textContent = 'Copy manually';
+        }
+      });
+    </script>
+  </body>
+</html>
