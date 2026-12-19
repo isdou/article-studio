@@ -4,91 +4,105 @@
 
 # Article Studio
 
-**左侧 AI 旁边的一张「共享活页纸」。**
+**A shared loose-leaf writing canvas next to your AI chat.**
 
-专为 **Google Antigravity** 打造的极简写作、划线微调与多平台发布插件 · 零配置 · 零外部依赖
+Zero-dependency Model Context Protocol (MCP) server & MCP App for **Google Antigravity** — side-pane drafting, highlight annotations, surgical micro-diff review, explicit version snapshots, and multi-platform export.
 
 <p>
   <a href="https://www.npmjs.com/package/article-studio">
-    <img src="https://img.shields.io/badge/npm-v3.7.0-2f8bff?style=flat-square&labelColor=eff4fa" alt="npm v3.7.0" />
+    <img src="https://img.shields.io/npm/v/article-studio?color=2f8bff&style=flat-square&labelColor=eff4fa&label=npm" alt="npm version" />
   </a>
-  <img src="https://img.shields.io/badge/host-Antigravity_Plugin-171717?style=flat-square&labelColor=f4f4f5" alt="Antigravity Plugin" />
+  <img src="https://img.shields.io/badge/MCP-Server_%26_App-171717?style=flat-square&labelColor=f4f4f5" alt="MCP Server & App" />
   <img src="https://img.shields.io/badge/deps-Zero_Dependencies-10b981?style=flat-square&labelColor=ecfdf5" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/license-MIT-52525b?style=flat-square&labelColor=f4f4f5" alt="MIT License" />
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-52525b?style=flat-square&labelColor=f4f4f5" alt="MIT License" />
+  </a>
 </p>
 
 <p>
+  <a href="./README.zh.md"><b>简体中文 README</b></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="https://article.isdou.dev/en/"><b>Official Site (EN)</b></a>
+  &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="https://article.isdou.dev/"><b>中文官网</b></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://article.isdou.dev/en/"><b>English Site</b></a>
+  <a href="https://article.isdou.dev/llms.txt"><b>llms.txt</b></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="./README.en.md"><b>English README</b></a>
+  <a href="#mcp-tools"><b>MCP Tools</b></a>
   &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="#10-秒快速安装"><b>快速安装</b></a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="https://github.com/isdou/article-studio/releases/latest">下载最新版</a>
-  &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="#核心设计共享活页纸">核心设计</a>
+  <a href="#quick-install"><b>Quick Install</b></a>
 </p>
 
 </div>
 
 ---
 
-## 核心设计：共享活页纸
+## Core Design: Shared Loose-Leaf Canvas
 
-在 450px 宽的侧栏里，把一切重型后台与多层顶栏砍干净——只保留 **1 层 44px 顶栏** 与 **2 个状态（写与改 · 导出发布）**，把 90% 的视野还给文字：
+Built for a narrow 450px side pane beside your AI conversation — one clean 44px top bar, two focused modes (**Write & Revise** and **Export & Publish**), giving 90% of the viewport back to your writing:
 
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <h3>开纸即写 · 双击原地改</h3>
-      <p>打开就是一张可打字的活页纸，可直接敲字、拖入 <code>.md</code> 或图片，也可一键让左侧 AI 读当前项目代码起稿。阅读态下<b>双击任意段落原地微调</b>，滚动条纹丝不动。</p>
-    </td>
-    <td width="33%" valign="top">
-      <h3>划线不劫持复制 · 单条微 Diff</h3>
-      <p>拖选文字仅浮出不抢焦点的迷你条（<b>批注 / 改字 / 复制</b>，原生 <code>Cmd+C</code> 100% 畅通）；点「改字」0 秒原地改错字。AI 局部修改后，点击任意绿底可对比原句并<b>单条保留或撤回</b>。</p>
-    </td>
-    <td width="33%" valign="top">
-      <h3>不偷袭左聊 · 可微调发布</h3>
-      <p>所有调用 AI 的动作均支持<b>静默暂存到左侧输入框</b>，绝不打断你正在跑的代码/发版任务。右上角「导出」收拢<b>公众号 / 小红书无水印套卡 / Twitter（中文 140 字加权） / 抖音 / 写入项目</b>，每张卡每条推文均可原地微调。</p>
-    </td>
-  </tr>
-</table>
+- **Open & Write / Double-Click Inline Edit**: Opens straight into an editable loose-leaf sheet. Drag in `.md` files or images, draft directly from workspace source code, and double-click any paragraph in reading mode to edit in place without losing scroll position.
+- **Highlight Annotations & Granular Micro-Diffs**: Selecting text surfaces a non-intrusive floating bar (**Annotate / Quick Fix / Copy**) while leaving native `Cmd+C` untouched. AI revisions apply via `patch_article` with per-change inline green micro-diffs you can accept or revert individually.
+- **Session-Isolated Versioning & Multi-Platform Export**: Drafts are isolated per conversation folder with code-like version snapshots, bilingual `ZH / EN` switching, SHA-256 deduplicated image storage, and ready-to-paste formatting for **WeChat Official Account**, **Xiaohongshu cards**, **X / Twitter threads**, **Douyin scripts**, and local Markdown files.
 
 ---
 
-## 10 秒快速安装
+## MCP Tools
 
-### 方式一：直接发给你的 AI 助手（推荐）
+Article Studio exposes a standard `stdio` MCP server (`src/server.mjs`) with zero external npm dependencies:
 
-```text
-帮我安装 Article Studio 插件：https://github.com/isdou/article-studio
-```
+| Tool | Purpose |
+| --- | --- |
+| `open_article_studio` | Open or create a draft in the side-pane canvas, attach local images, save `zh`/`en` translations, and record a version snapshot. |
+| `get_current_article` | Read the latest title and Markdown content of the active canvas article (including human inline edits) before making revisions. |
+| `patch_article` | Apply surgical sequential `{ find, replace }` edits with automatic version snapshots and inline micro-diff highlights in the canvas. |
+| `article_studio_rpc` | Internal UI RPC bridge used by the `ui://article-studio/app.html` MCP App resource (zero chat token cost). |
 
-> **AI 助手执行指令**：运行 `npx -y article-studio`（或 `curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash`）完成安装并激活，提示用户在右侧边栏 `+` 打开 **Article Studio**。
+### MCP Resource
 
-### 方式二：终端一行命令安装 / 更新
+- `ui://article-studio/app.html` (`text/html;profile=mcp-app`) — Interactive Article Studio side-pane & global canvas UI.
+
+---
+
+## Quick Install
+
+### Option 1: Install as a Google Antigravity Plugin (Recommended)
 
 ```bash
 npx -y article-studio
 ```
 
-或使用 Shell 脚本：
+Or via the shell installer:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/isdou/article-studio/main/install.sh | bash
 ```
 
-### 方式三：使用 `agy` 原生命令或手动安装
+Or via `agy` CLI:
 
 ```bash
 agy plugin install https://github.com/isdou/article-studio
 ```
 
-或从 [Releases](https://github.com/isdou/article-studio/releases/latest) 下载 `article-studio.zip` 解压至 `~/.gemini/config/plugins/article-studio/`。
+### Option 2: Run as a Standalone MCP Server (`stdio`)
 
-### 卸载
+Any MCP-compatible host can launch the stdio server directly with Node.js 20+:
+
+```json
+{
+  "mcpServers": {
+    "article-studio": {
+      "command": "node",
+      "args": ["src/server.mjs"],
+      "env": {
+        "ARTICLE_STUDIO_DATA_DIR": "/path/to/article-studio-data"
+      }
+    }
+  }
+}
+```
+
+### Uninstall
 
 ```bash
 npx -y article-studio uninstall
@@ -96,14 +110,17 @@ npx -y article-studio uninstall
 
 ---
 
-## 说明与常见问题
+## Requirements & Storage
 
-- **推荐打开方式**：在 Antigravity **右侧边栏点 `+` → 选择「Article Studio」**，自动跟随宿主深浅主题并与左侧主对话联动。
-- **数据存储**：文章元数据、历史版本、平台微调与 SHA-256 去重图片分层保存在 `~/.gemini/config/plugin-data/article-studio/`，升级插件不丢稿。
-- **环境要求**：Google Antigravity + Node.js `20+`（零外部 npm 依赖；Windows 需安装 Git Bash）。
-- **与 `antigravity-isdou-theme` 的关系**：完全独立，无需任何主题即可单独安装；`antigravity-isdou-theme v0.6.16+` 会自动拉取本仓库同一份正式包。
+- **Runtime**: Node.js `20+` (zero external runtime npm dependencies; macOS, Linux, and Windows with Git Bash).
+- **Host**: Google Antigravity (full interactive MCP App canvas) or any standard MCP stdio client.
+- **Local Data**: Articles, version history, platform drafts, and SHA-256 deduplicated images are stored locally in `~/.gemini/config/plugin-data/article-studio/` (override with `ARTICLE_STUDIO_DATA_DIR`).
+
+## License
+
+Released under the [MIT License](./LICENSE).
 
 <div align="center">
   <br />
-  <sub>Made by <a href="https://isdou.com">isdou</a> · MIT License</sub>
+  <sub>Made by <a href="https://isdou.com">isdou</a> · <a href="./README.zh.md">简体中文文档</a></sub>
 </div>

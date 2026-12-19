@@ -41,34 +41,41 @@ export function buildToolDefinitions() {
   return [
     {
       name: 'open_article_studio',
-      title: 'Article Studio',
+      title: 'Open or Update Article Studio Canvas',
       description:
-        '打开或全量更新右侧 Article Studio 审稿与排版画布。新建文章、整理对话成文、整篇英译或推送新生成配图时调用；若仅按用户划线批注修改局部句子，请优先调用更快的 patch_article。',
+        'Open or update the Article Studio side-pane writing and publishing canvas. Use this when creating a new article, synthesizing a conversation into a draft, saving a full translation, or attaching local images; for targeted edits based on user highlight annotations, prefer the faster patch_article tool.',
+      annotations: {
+        title: 'Open or Update Article Studio Canvas',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false
+      },
       inputSchema: {
         type: 'object',
         properties: {
-          sessionId: { type: 'string', description: '推荐：当前对话的 Conversation ID（Session ID），用于按对话文件夹物理隔离多会话并行写作' },
-          sessionTitle: { type: 'string', description: '可选：当前对话文件夹显示名称（如对话主题）' },
-          articleId: { type: 'string', description: '可选：明确指定要更新的文章 ID' },
+          sessionId: { type: 'string', description: 'Recommended: current conversation ID (Session ID) to physically isolate drafts across concurrent writing sessions.' },
+          sessionTitle: { type: 'string', description: 'Optional display title for the current session folder (e.g., conversation topic).' },
+          articleId: { type: 'string', description: 'Optional explicit article ID to update.' },
           mode: {
             type: 'string',
             enum: ['new', 'update'],
-            description: '可选：写全新文章时传 "new" 避免覆盖上一篇；默认 "update"'
+            description: 'Optional mode: pass "new" when drafting a brand-new article to avoid overwriting the previous one; defaults to "update".'
           },
-          title: { type: 'string', description: '文章标题' },
-          markdown: { type: 'string', description: '完整 Markdown 正文（传入后更新画布并记录新版本）' },
+          title: { type: 'string', description: 'Article title.' },
+          markdown: { type: 'string', description: 'Complete Markdown body; updates the canvas and saves a new version snapshot.' },
           images: {
             type: 'array',
-            description: '可选：本机生成的合法图片（png/jpg/webp/gif）绝对路径列表',
+            description: 'Optional list of absolute local image file paths (png, jpg, webp, or gif) to attach to the article.',
             items: { type: 'string' }
           },
-          projectPath: { type: 'string', description: '可选：当前关联项目目录路径' },
+          projectPath: { type: 'string', description: 'Optional associated workspace project directory path.' },
           lang: {
             type: 'string',
             enum: ['zh', 'en'],
-            description: '可选：保存为该文章的英文/中文翻译版本（不覆盖主稿，画布自动开启 中/EN 一键切换）'
+            description: 'Optional translation language ("zh" or "en") to save as a parallel bilingual variant without overwriting the primary draft.'
           },
-          note: { type: 'string', description: '可选：本次更新的版本说明（如「初稿」「英文版」）' }
+          note: { type: 'string', description: 'Optional version snapshot note (e.g., "First draft", "English translation").' }
         },
         additionalProperties: false
       },
@@ -76,30 +83,37 @@ export function buildToolDefinitions() {
     },
     {
       name: 'patch_article',
-      title: '局部精准修改画布文章',
+      title: 'Patch Canvas Article',
       description:
-        '按划线批注对当前 Article Studio 文章做局部精准替换（比全量重写省 70% Token、绝不误改未批注段落，并在右侧画布原地展示微 Diff 供验收）。仅需传入被修改片段的 {find, replace} 列表。',
+        'Apply surgical sequential find-and-replace edits to the active Article Studio draft based on user highlight annotations. Saves tokens versus full rewrites, preserves unannotated paragraphs, records a new version snapshot, and highlights inline micro-diffs for per-change review.',
+      annotations: {
+        title: 'Patch Canvas Article',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false
+      },
       inputSchema: {
         type: 'object',
         properties: {
-          sessionId: { type: 'string', description: '推荐：当前对话的 Conversation ID，防止多会话并行写稿串台' },
-          articleId: { type: 'string', description: '可选：目标文章 ID（留空默认当前对话画布文章）' },
-          lang: { type: 'string', enum: ['default', 'zh', 'en'], description: '可选：要修改的语种版本' },
-          title: { type: 'string', description: '可选：若需同时修改标题则传入' },
+          sessionId: { type: 'string', description: 'Recommended: current conversation ID to prevent cross-session collisions.' },
+          articleId: { type: 'string', description: 'Optional target article ID; defaults to the active article in the current session.' },
+          lang: { type: 'string', enum: ['default', 'zh', 'en'], description: 'Optional language variant to patch ("default", "zh", or "en").' },
+          title: { type: 'string', description: 'Optional updated article title if the title should also change.' },
           edits: {
             type: 'array',
-            description: '按顺序执行的局部替换列表',
+            description: 'Ordered list of exact text replacements to apply sequentially.',
             items: {
               type: 'object',
               properties: {
-                find: { type: 'string', description: '当前文章中待替换的精确原文片段' },
-                replace: { type: 'string', description: '替换后的新内容' }
+                find: { type: 'string', description: 'Exact existing text snippet in the current article to match.' },
+                replace: { type: 'string', description: 'Replacement text for the matched snippet.' }
               },
               required: ['find', 'replace'],
               additionalProperties: false
             }
           },
-          note: { type: 'string', description: '可选：版本备注（如「已按 3 处划线修改」）' }
+          note: { type: 'string', description: 'Optional version note describing the edits (e.g., "Applied 3 highlight annotations").' }
         },
         required: ['edits'],
         additionalProperties: false
@@ -107,15 +121,22 @@ export function buildToolDefinitions() {
     },
     {
       name: 'get_current_article',
-      title: '读取当前画布文章',
+      title: 'Read Current Canvas Article',
       description:
-        '读取右侧 Article Studio 画布当前激活语种的最新完整标题与 Markdown 正文（若用户曾手改、切版本或处于英文视图，修改前务必先调用本工具确认最新原文）。',
+        'Read the latest title and full Markdown body of the active Article Studio canvas draft for the active or specified language. Always call this before patching if the user may have edited text inline, switched versions, or changed language tabs.',
+      annotations: {
+        title: 'Read Current Canvas Article',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
       inputSchema: {
         type: 'object',
         properties: {
-          sessionId: { type: 'string', description: '推荐：当前对话的 Conversation ID，确保读取本对话画布文章而非其他并行会话' },
-          articleId: { type: 'string', description: '可选：指定文章 ID' },
-          lang: { type: 'string', enum: ['default', 'zh', 'en'], description: '可选：指定读取语种，留空读取当前画布激活语种' }
+          sessionId: { type: 'string', description: 'Recommended: current conversation ID to read this session\'s canvas article.' },
+          articleId: { type: 'string', description: 'Optional explicit article ID.' },
+          lang: { type: 'string', enum: ['default', 'zh', 'en'], description: 'Optional language variant to read; omit to read the currently active canvas language.' }
         },
         additionalProperties: false
       }
@@ -123,14 +144,22 @@ export function buildToolDefinitions() {
     {
       name: 'article_studio_rpc',
       title: 'Article Studio App RPC',
-      description: 'Internal RPC endpoint called by the Article Studio MCP App UI.',
+      description: 'Internal UI-only RPC endpoint invoked by the Article Studio MCP App webview for local canvas state synchronization and export actions.',
+      annotations: {
+        title: 'Article Studio App RPC',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false
+      },
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string' },
-          payload: { type: 'object' }
+          action: { type: 'string', description: 'Internal canvas RPC action name (e.g., pollSync, saveInline, switchVersion, exportPlatform).' },
+          payload: { type: 'object', description: 'Optional JSON payload object containing parameters for the requested canvas RPC action.' }
         },
-        required: ['action']
+        required: ['action'],
+        additionalProperties: false
       },
       _meta: APP_ONLY_META
     }

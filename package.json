@@ -1,13 +1,13 @@
 {
   "name": "article-studio",
   "version": "3.7.0",
-  "description": "Folio 书卷美学 × 左聊右活页纸写作工作台 — 专为 Google Antigravity 打造的沉浸阅读、双击原地微调、毛玻璃划线批注、单条微 Diff 撤回与多平台发布 MCP App 插件（零外部依赖）",
+  "description": "Zero-dependency MCP server & side-pane writing canvas for Google Antigravity with highlight annotations, surgical micro-diff review, explicit version snapshots, and multi-platform export (WeChat, X, Xiaohongshu, Markdown).",
   "license": "MIT",
   "author": {
     "name": "isdou",
     "url": "https://isdou.com"
   },
-  "homepage": "https://github.com/isdou/article-studio",
+  "homepage": "https://article.isdou.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/isdou/article-studio.git"
@@ -16,10 +16,12 @@
     "url": "https://github.com/isdou/article-studio/issues"
   },
   "keywords": [
+    "mcp",
+    "mcp-server",
+    "mcp-app",
     "antigravity",
     "google-antigravity",
     "article-studio",
-    "mcp-app",
     "writing",
     "seo",
     "wechat",
@@ -31,6 +33,7 @@
     "node": ">=20.0.0"
   },
   "type": "module",
+  "main": "src/server.mjs",
   "bin": {
     "article-studio": "bin/cli.mjs"
   },
@@ -49,6 +52,7 @@
     "src/hook.mjs",
     "dist/app.html",
     "README.md",
+    "README.zh.md",
     "LICENSE"
   ],
   "scripts": {
